@@ -51,7 +51,7 @@ canvas{display:block;}
     <button onclick="openDifficulty()">COMEÇAR JOGO</button><br>
     <button>OPÇÕES</button>
   </div>
-  <div id="footer">alpha 0.0.2</div>
+  <div id="footer">alpha 0.0.3</div>
 </div>
 
 <div id="difficulty" class="hidden">
@@ -72,10 +72,11 @@ canvas{display:block;}
 <div id="gameScreen" class="hidden">
   <div id="controls">
     W/S: mover<br>
-    A/D: olhar<br>
+    Q/E: andar de lado<br>
+    A/D ou mouse: olhar<br>
     LMB: atirar<br>
     RMB / R: recarregar<br>
-    E: usar portal
+    F: usar portal
   </div>
   <canvas id="game"></canvas>
 </div>
@@ -142,6 +143,7 @@ function startGame(level){
 
 function goToMenu(){
   gameRunning = false;
+  releasePointer();
   gameScreen.classList.add('hidden');
   menu.classList.remove('hidden');
   difficulty.classList.add('hidden');
@@ -150,6 +152,7 @@ function goToMenu(){
 
 function goToWin(){
   gameRunning = false;
+  releasePointer();
   gameScreen.classList.add('hidden');
   menu.classList.remove('hidden');
   menu.innerHTML = `
@@ -445,16 +448,42 @@ window.onkeydown = (e) => {
   keys[k] = true;
 
   if (k === "r") reload();
-  if (k === "e") usePortal();
+  if (k === "f") usePortal();
+
+  // evita as setas rolarem a página
+  if (k.startsWith("arrow")) e.preventDefault();
 };
 
 window.onkeyup = (e) => {
   keys[e.key.toLowerCase()] = false;
 };
 
+// ===== MOUSE LOOK (Pointer Lock) =====
+const mouseLookEnabled = true;   // coloque false para desligar o mouse look
+const MOUSE_SENS = 0.0025;
+
+function isPointerLocked(){
+  return document.pointerLockElement === canvas;
+}
+
+function releasePointer(){
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+window.onmousemove = (e) => {
+  if (!gameRunning || playerDead) return;
+  if (isPointerLocked()) player.angle += e.movementX * MOUSE_SENS;
+};
+
 window.onmousedown = (e) => {
   // CORREÇÃO: ignora cliques quando o jogo não está rodando (menus)
   if (!gameRunning) return;
+
+  // primeiro clique só captura o mouse (não atira)
+  if (mouseLookEnabled && !playerDead && !isPointerLocked()) {
+    canvas.requestPointerLock();
+    return;
+  }
 
   // CORREÇÃO: botão "VOLTAR AO MENU" da tela de morte agora funciona
   if (playerDead) {
@@ -585,13 +614,54 @@ function spawnBlood(x, y, amount = 6){
 }
 
 // ===== RAYCAST =====
+// Lado da parede atingido no último raio: 0 = parede Leste/Oeste, 1 = parede Norte/Sul
+let rayHitSide = 0;
+
+// DDA: anda célula por célula (mais rápido e exato que andar de 0.05 em 0.05)
 function castRay(a, maxDist=MAX_DEPTH){
-  const sin=Math.sin(a), cos=Math.cos(a);
-  for(let d=0;d<maxDist;d+=0.05){
-    const x=player.x+cos*d;
-    const y=player.y+sin*d;
-    if(isWall(x,y)) return d;
+  const rayDirX = Math.cos(a);
+  const rayDirY = Math.sin(a);
+
+  let mapX = Math.floor(player.x);
+  let mapY = Math.floor(player.y);
+
+  const deltaX = rayDirX === 0 ? 1e30 : Math.abs(1 / rayDirX);
+  const deltaY = rayDirY === 0 ? 1e30 : Math.abs(1 / rayDirY);
+
+  let stepX, stepY, sideX, sideY;
+
+  if (rayDirX < 0) { stepX = -1; sideX = (player.x - mapX) * deltaX; }
+  else             { stepX =  1; sideX = (mapX + 1 - player.x) * deltaX; }
+
+  if (rayDirY < 0) { stepY = -1; sideY = (player.y - mapY) * deltaY; }
+  else             { stepY =  1; sideY = (mapY + 1 - player.y) * deltaY; }
+
+  let dist = 0;
+  let side = 0;
+
+  while (dist < maxDist) {
+    if (sideX < sideY) {
+      dist = sideX;
+      sideX += deltaX;
+      mapX += stepX;
+      side = 0;
+    } else {
+      dist = sideY;
+      sideY += deltaY;
+      mapY += stepY;
+      side = 1;
+    }
+
+    if (
+      mapX < 0 || mapY < 0 || mapX >= mapSize || mapY >= mapSize ||
+      map[mapY][mapX] === 1
+    ) {
+      rayHitSide = side;
+      return Math.min(dist, maxDist);
+    }
   }
+
+  rayHitSide = side;
   return maxDist;
 }
 
@@ -606,20 +676,34 @@ function hasLineOfSight(ex,ey){
 
 // ===== PHYSICS =====
 function updateInput(){
-  if(keys['a']) player.angle-=0.02;
-  if(keys['d']) player.angle+=0.02;
+  if(keys['a'] || keys['arrowleft'])  player.angle-=0.02;
+  if(keys['d'] || keys['arrowright']) player.angle+=0.02;
 }
 
 function updatePhysics(){
-  let nx=player.x, ny=player.y;
-  if(keys['w']){
-    nx+=Math.cos(player.angle)*player.speed;
-    ny+=Math.sin(player.angle)*player.speed;
+  const fx = Math.cos(player.angle);
+  const fy = Math.sin(player.angle);
+
+  let mx = 0, my = 0;
+
+  // frente / trás
+  if(keys['w'] || keys['arrowup'])   { mx += fx; my += fy; }
+  if(keys['s'] || keys['arrowdown']) { mx -= fx; my -= fy; }
+
+  // andar de lado (strafe): E = direita, Q = esquerda
+  if(keys['e']) { mx += -fy; my +=  fx; }
+  if(keys['q']) { mx +=  fy; my += -fx; }
+
+  // normaliza pra não andar mais rápido na diagonal
+  const len = Math.hypot(mx, my);
+  if (len > 0) {
+    mx = mx / len * player.speed;
+    my = my / len * player.speed;
   }
-  if(keys['s']){
-    nx-=Math.cos(player.angle)*player.speed;
-    ny-=Math.sin(player.angle)*player.speed;
-  }
+
+  const nx = player.x + mx;
+  const ny = player.y + my;
+
   if (canMove(nx, player.y)) player.x = clamp(nx, 1, mapSize - 1);
   if (canMove(player.x, ny)) player.y = clamp(ny, 1, mapSize - 1);
 }
@@ -655,6 +739,7 @@ function updateEnemies(){
           player.hp = 0;
           playerDead = true;
           deathCam = 0;
+          releasePointer();   // solta o mouse pra poder clicar em "VOLTAR AO MENU"
         }
       }
     }
@@ -929,6 +1014,15 @@ function drawHUD(){
     ctx.font = 'bold 18px Arial';
     ctx.fillText('RECARREGANDO...', 30, canvas.height - 80);
   }
+
+  // aviso quando o mouse ainda não foi capturado
+  if (mouseLookEnabled && !isPointerLocked()) {
+    ctx.fillStyle = '#ffaa00';
+    ctx.font = 'bold 20px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('CLIQUE PARA CAPTURAR O MOUSE', w / 2, h / 2 + 170);
+    ctx.textAlign = 'left';
+  }
 }
 
 function drawEnemyCounter(){
@@ -965,23 +1059,45 @@ function draw(){
     ctx.translate(0, camOffset);
   }
 
-  // fundo
-  ctx.fillStyle='#000';
-  ctx.fillRect(0,0,canvas.width,canvas.height/2);
-  ctx.fillStyle='#300000';
-  ctx.fillRect(0,canvas.height/2,canvas.width,canvas.height/2);
+  // ===== TETO E CHÃO (degradê dá sensação de profundidade) =====
+  const horizon = canvas.height / 2;
+
+  const ceilGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+  ceilGrad.addColorStop(0, '#000000');
+  ceilGrad.addColorStop(1, '#1c0000');
+  ctx.fillStyle = ceilGrad;
+  ctx.fillRect(0, -canvas.height, canvas.width, canvas.height * 1.5);
+
+  const floorGrad = ctx.createLinearGradient(0, horizon, 0, canvas.height);
+  floorGrad.addColorStop(0, '#100000');
+  floorGrad.addColorStop(1, '#420000');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, horizon, canvas.width, canvas.height);
 
   wallDepthBuffer.length = canvas.width;
+
+  // ===== PAREDES =====
+  const FOG_DIST = 14; // a partir daqui a parede fica quase preta
 
   for(let i=0;i<canvas.width;i++){
     const a = player.angle - FOV/2 + (i / canvas.width) * FOV;
     const rawDist = castRay(a);
+    const side = rayHitSide;
     const d = Math.max(rawDist * Math.cos(a - player.angle), 0.0001);
 
     wallDepthBuffer[i] = d;
 
+    // sombreamento por distância (perto = claro, longe = escuro)
+    const shade = clamp(1.1 - d / FOG_DIST, 0.12, 1);
+
+    // paredes Norte/Sul (side 1) mais escuras que Leste/Oeste (side 0)
+    const base = side === 1 ? 85 : 125;
+    const r = Math.floor(base * shade);
+    const g = Math.floor(base * 0.06 * shade);
+    const b = Math.floor(base * 0.05 * shade);
+
     const h = canvas.height / d;
-    ctx.fillStyle = '#5b0000';
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(i, canvas.height/2 - h/2, 1, h);
   }
 
@@ -1143,7 +1259,7 @@ function drawPortalAndArrow() {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 24px Arial';
     ctx.textAlign = 'center';
-    ctx.fillText('aperte E para usar', w / 2, h / 2 + 120);
+    ctx.fillText('aperte F para usar', w / 2, h / 2 + 120);
   }
 }
 

@@ -1,4 +1,4 @@
-  <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8">
@@ -28,17 +28,17 @@ button {
   width: 100%;
   height: 100%;
 }
-#menuContent {
+.menuContent {
   position: absolute;
   left: 8%;
   top: 25%;
 }
-#menu h1 { font-size: 64px; color: #ff0000; }
+#menu h1, #difficulty h1 { font-size: 64px; color: #ff0000; }
 #footer { position:absolute; bottom:10px; left:10px; font-size:12px; opacity:.6; }
 #loadingText { position:absolute; bottom:40px; left:20px; animation: blink 1s infinite; }
 #loadingBar { position:absolute; bottom:20px; left:20px; width:200px; height:6px; border:1px solid #800000; }
 #loadingProgress { height:100%; width:0%; background:#ff0000; }
-#controls { position:absolute; top:10px; left:10px; font-size:12px; line-height:1.4; opacity:.8; }
+#controls { position:absolute; top:10px; left:10px; font-size:12px; line-height:1.4; opacity:.8; z-index:2; }
 @keyframes blink { 50%{opacity:.2;} }
 canvas{display:block;}
 </style>
@@ -46,20 +46,20 @@ canvas{display:block;}
 <body>
 
 <div id="menu">
-  <div id="menuContent">
+  <div class="menuContent">
     <h1>HELL SHOOTER</h1>
     <button onclick="openDifficulty()">COMEÇAR JOGO</button><br>
     <button>OPÇÕES</button>
   </div>
-  <div id="footer">alpha 0.0.1</div>
+  <div id="footer">alpha 0.0.2</div>
 </div>
 
 <div id="difficulty" class="hidden">
-  <div id="menuContent">
+  <div class="menuContent">
     <h1>DIFICULDADE</h1>
-    <button onclick="startGame()">FÁCIL</button><br>
-    <button onclick="startGame()">NORMAL</button><br>
-    <button onclick="startGame()">DIFÍCIL</button><br>
+    <button onclick="startGame('facil')">FÁCIL</button><br>
+    <button onclick="startGame('normal')">NORMAL</button><br>
+    <button onclick="startGame('dificil')">DIFÍCIL</button><br>
     <button onclick="backToMenu()">VOLTAR</button>
   </div>
 </div>
@@ -74,7 +74,8 @@ canvas{display:block;}
     W/S: mover<br>
     A/D: olhar<br>
     LMB: atirar<br>
-    RMB: recarregar
+    RMB / R: recarregar<br>
+    E: usar portal
   </div>
   <canvas id="game"></canvas>
 </div>
@@ -85,195 +86,154 @@ const menu = document.getElementById('menu');
 const difficulty = document.getElementById('difficulty');
 const loading = document.getElementById('loading');
 const gameScreen = document.getElementById('gameScreen');
+const loadingProgress = document.getElementById('loadingProgress');
 
-const MAX_ENEMIES = 12;   // <-- coloque antes
+// ===== ESTADO GERAL =====
+let gameRunning = false;   // só atualiza/desenha quando true
+let loopStarted = false;   // garante que o loop só é criado UMA vez
+
+const MAX_ENEMIES = 12;
 let enemyTotal = MAX_ENEMIES;
 let enemyDead = 0;
 let isReloading = false;
 let reloadAnim = 0;
 
 let portalActive = false;
+let spawnX = 2.5;          // onde o player nasce na sala atual
+let spawnY = 2.5;
 let portalX = 2.5;
 let portalY = 2.5;
 let playerNearPortal = false;
-let portalVisible = false; // NOVO: se tem LOS
+let portalVisible = false;
 const bloodSplats = [];
-let levelType = 'normal'; // 'normal' | 'boss'
+let levelType = 'normal';  // 'normal' | 'boss'
 
-
-function generateBossMap() {
-  for (let y = 0; y < mapSize; y++) {
-    for (let x = 0; x < mapSize; x++) {
-      map[y][x] =
-        x === 0 || y === 0 || x === mapSize - 1 || y === mapSize - 1
-          ? 1
-          : 0;
-    }
-  }
-}
-
-function enterBossRoom() {
-  levelType = 'boss';
-
-  // limpa coisas da sala normal
-  enemies.length = 0;
-  portal = null;
-  portalActive = false;
-
-  // reposiciona player
-  player.x = 2.5;
-  player.y = 2.5;
-  player.angle = 0;
-
-  // gera mapa do boss (opcionalmente diferente)
-  generateBossMap();
-
-  // cria o boss
-  spawnBoss();
-}
-
-
-function resetGame(){
-  player.x = 2.5;
-  player.y = 2.5;
-  player.angle = 0;
-  player.hp = player.maxHp;
-  playerDead = false;
-  deathCam = 0;
-
-  enemies.length = 0;
-  spawnEnemies();
-
-  ammo = 10;
-  mags = 15;
-  damageCooldown = 0;
-  damageFlash = 0;
-  recoil = 0;
-  flash = 0;
-
-  enemyTotal = MAX_ENEMIES;  // <-- assim
-  enemyDead = 0;
-
-portalActive = false;
-portalOpened = false;
-showPortalMessage = false;
-portalX = 2.5;
-portalY = 2.5;
-
-
-}
-
-
-
-
-function goToMenu(){
-  // esconde tela de jogo
-  gameScreen.classList.add('hidden');
-
-  // mostra menu
-  menu.classList.remove('hidden');
-  difficulty.classList.add('hidden');
-  loading.classList.add('hidden');
-
-  // reseta o jogo
-  resetGame();
-}
-
+// ===== DIFICULDADE =====
+const DIFFICULTIES = {
+  facil:   { hp: 0.75, speed: 0.8,  dmg: 3 },
+  normal:  { hp: 1,    speed: 1,    dmg: 5 },
+  dificil: { hp: 1.25, speed: 1.25, dmg: 8 }
+};
+let diff = DIFFICULTIES.normal;
 
 // ===== MENU FLOW =====
 function openDifficulty(){ menu.classList.add('hidden'); difficulty.classList.remove('hidden'); }
 function backToMenu(){ difficulty.classList.add('hidden'); menu.classList.remove('hidden'); }
-function startGame(){
-  difficulty.classList.add('hidden'); loading.classList.remove('hidden');
-  let p=0; 
-  const i=setInterval(()=>{ 
-    p+=10; loadingProgress.style.width=p+'%';
-    if(p>=100){ 
-      clearInterval(i); 
-      loading.classList.add('hidden'); 
-      gameScreen.classList.remove('hidden'); 
-      initGame(); 
-    }
-  },100);
-  
 
+function startGame(level){
+  diff = DIFFICULTIES[level] || DIFFICULTIES.normal;
+
+  difficulty.classList.add('hidden');
+  loading.classList.remove('hidden');
+  loadingProgress.style.width = '0%';
+
+  let p = 0;
+  const i = setInterval(() => {
+    p += 10;
+    loadingProgress.style.width = p + '%';
+    if (p >= 100) {
+      clearInterval(i);
+      loading.classList.add('hidden');
+      gameScreen.classList.remove('hidden');
+      initGame();
+    }
+  }, 100);
+}
+
+function goToMenu(){
+  gameRunning = false;
+  gameScreen.classList.add('hidden');
+  menu.classList.remove('hidden');
+  difficulty.classList.add('hidden');
+  loading.classList.add('hidden');
+}
+
+function goToWin(){
+  gameRunning = false;
+  gameScreen.classList.add('hidden');
+  menu.classList.remove('hidden');
+  menu.innerHTML = `
+    <div style="position:absolute;top:30%;left:10%;color:#fff">
+      <h1 style="font-size:64px;color:#ff0000">VOCÊ VENCEU!</h1>
+      <p style="font-size:24px">O boss caiu e o portal te levou para fora do inferno.</p>
+      <button onclick="location.reload()">JOGAR DE NOVO</button>
+    </div>
+  `;
 }
 
 // ===== GAME CORE =====
 let canvas, ctx;
-const FOV=Math.PI/3, MAX_DEPTH=20;
-const player={
-  x:2.5,
-  y:2.5,
-  angle:0,
-  speed:.05,
-
-  // ===== VIDA =====
+const FOV = Math.PI / 3, MAX_DEPTH = 20;
+const player = {
+  x: 2.5,
+  y: 2.5,
+  angle: 0,
+  speed: .05,
   hp: 100,
   maxHp: 100
 };
 
+const RELOAD_TIME = 100; // frames
 
-
-const RELOAD_TIME = 100; // frames (1s se 60fps)
-
-let ammo=10, maxAmmo=10, mags=15;
+let ammo = 10, maxAmmo = 10, mags = 15;
 let recoil = 0;
 let flash = 0;
+let shootAnim = 0;
 
-
-
-
-// ===== SPRITE DA ARMA =====
+// ===== SPRITES =====
 const gunImg = new Image();
 gunImg.src = 'gun.png';
 
-let shootAnim = 0;
-
-let wallDepthBuffer = [];
-
-// ===== SPRITES DOS INIMIGOS =====
 const enemyImg1 = new Image();
 enemyImg1.src = 'enemy1.png';
-
 const enemyImg2 = new Image();
 enemyImg2.src = 'enemy2.png';
 
+const bossImgs = [new Image(), new Image(), new Image()];
+bossImgs[0].src = 'boss1.png';
+bossImgs[1].src = 'boss2.png';
+bossImgs[2].src = 'boss3.png';
 
+let wallDepthBuffer = [];
 
 // ===== MAP =====
-let mapSize = 20; // AUMENTA O MAPA (12 → 20)
+let mapSize = 20;
+const map = [];
 
-const map = Array.from({ length: mapSize }, (_, y) =>
-  Array.from({ length: mapSize }, (_, x) => {
-    // PAREDES EXTERNAS 100% FECHADAS
-    if (
-      x === 0 ||
-      y === 0 ||
-      x === mapSize - 1 ||
-      y === mapSize - 1
-    ) return 1;
+function generateNormalMap(){
+  mapSize = 20;
+  map.length = 0;
 
-    // PAREDES INTERNAS MAIS CONTROLADAS (menos caos)
-    return Math.random() < 0.12 ? 1 : 0;
-  })
-);
+  for (let y = 0; y < mapSize; y++) {
+    const row = [];
+    for (let x = 0; x < mapSize; x++) {
+      if (x === 0 || y === 0 || x === mapSize - 1 || y === mapSize - 1) {
+        row.push(1);
+      } else {
+        row.push(Math.random() < 0.12 ? 1 : 0);
+      }
+    }
+    map.push(row);
+  }
+
+  // CORREÇÃO: garante área livre onde o player nasce (antes ele podia nascer preso na parede)
+  for (let y = 1; y <= 3; y++) {
+    for (let x = 1; x <= 3; x++) {
+      map[y][x] = 0;
+    }
+  }
+}
 
 function generateEmptyRoom(size = 24){
   map.length = 0;
 
-  for(let y = 0; y < size; y++){
+  for (let y = 0; y < size; y++) {
     const row = [];
-    for(let x = 0; x < size; x++){
-      if (
-        x === 0 ||
-        y === 0 ||
-        x === size - 1 ||
-        y === size - 1
-      ) {
-        row.push(1); // paredes
+    for (let x = 0; x < size; x++) {
+      if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
+        row.push(1);
       } else {
-        row.push(0); // vazio total
+        row.push(0);
       }
     }
     map.push(row);
@@ -282,39 +242,108 @@ function generateEmptyRoom(size = 24){
   mapSize = size;
 }
 
-function goToNextRoom(){
-  // gera sala grande e vazia
-  generateEmptyRoom(24);
+generateNormalMap();
 
-  // reposiciona player no centro
-  player.x = mapSize / 2;
-  player.y = mapSize / 2;
+// ===== BOSS =====
+function generateBossMap(){
+  generateEmptyRoom(24);
+}
+
+function spawnBoss(){
+  enemies.length = 0;
+
+  const hp = Math.round(400 * diff.hp);
+
+  enemies.push({
+    x: mapSize - 4,
+    y: mapSize / 2,
+    dir: Math.PI,
+    speed: 0.007 * diff.speed,
+    turnTimer: 100,
+    animTime: 0,
+    walkPhase: 0,
+    hp: hp,
+    maxHp: hp,
+    showHp: true,
+    dead: false,
+    deathAnim: 0,
+    aggressive: true,
+    alerted: true,
+    currentSpeed: 0,
+    boss: true,
+    scale: 1.6,
+    radius: 0.7
+  });
+
+  enemyTotal = 1;
+  enemyDead = 0;
+}
+
+function enterBossRoom(){
+  levelType = 'boss';
+
+  generateBossMap();
+
+  spawnX = 2.5;
+  spawnY = mapSize / 2;
+  player.x = spawnX;
+  player.y = spawnY;
   player.angle = 0;
 
-  // limpa inimigos
-  enemies.length = 0;
-  enemyDead = 0;
-  enemyTotal = 0;
-
-  // reseta portal
+  bloodSplats.length = 0;
   portalActive = false;
   portalVisible = false;
   playerNearPortal = false;
-
-  // limpa sangue e efeitos
-  bloodSplats.length = 0;
-
-  // reseta munição básica (opcional)
   recoil = 0;
   flash = 0;
+
+  spawnBoss();
 }
 
 function usePortal(){
-  if (portalActive && playerNearPortal){
-    goToNextRoom();
+  if (!gameRunning) return;
+  if (portalActive && playerNearPortal) {
+    if (levelType === 'boss') goToWin();
+    else enterBossRoom();
   }
 }
 
+// ===== RESET =====
+function resetGame(){
+  levelType = 'normal';
+  generateNormalMap();
+
+  spawnX = 2.5;
+  spawnY = 2.5;
+  player.x = spawnX;
+  player.y = spawnY;
+  player.angle = 0;
+  player.hp = player.maxHp;
+  playerDead = false;
+  deathCam = 0;
+
+  ammo = maxAmmo;
+  mags = 15;
+  isReloading = false;
+  reloadAnim = 0;
+  damageCooldown = 0;
+  damageFlash = 0;
+  recoil = 0;
+  flash = 0;
+  shootAnim = 0;
+
+  bloodSplats.length = 0;
+
+  portalActive = false;
+  portalVisible = false;
+  playerNearPortal = false;
+  portalX = spawnX;
+  portalY = spawnY;
+
+  spawnEnemies();
+  enemyTotal = enemies.length;
+  enemyDead = 0;
+}
 
 // ===== UTILS =====
 function clamp(v,min,max){ return Math.max(min,Math.min(max,v)); }
@@ -325,7 +354,6 @@ function isWall(x,y){
 }
 
 function canMove(x, y, radius = 0.2) {
-  // Testa 4 pontos ao redor (anti-quinas)
   return (
     !isWall(x + radius, y) &&
     !isWall(x - radius, y) &&
@@ -353,20 +381,17 @@ function wallRepulsion(x, y, strength = 0.03) {
 
   return { fx: fx * strength, fy: fy * strength };
 }
-const ENEMY_MIN_DIST = 0.9;   // não gruda
-const ENEMY_MAX_DIST = 6.0;   // começa a perseguir
-const WALL_PUSH = 0.07;      // força que afasta inimigos das paredes
-
+const ENEMY_MIN_DIST = 0.9;
+const ENEMY_MAX_DIST = 6.0;
+const WALL_PUSH = 0.07;
 
 // ===== DANO AO PLAYER =====
-const ENEMY_DAMAGE = 5;
-const DAMAGE_INTERVAL = 30; // frames entre hits
+const DAMAGE_INTERVAL = 30;
 let damageCooldown = 0;
 
 let damageFlash = 0;
 let playerDead = false;
-let deathCam = 0; // 0 → normal | 1 → subindo
-
+let deathCam = 0;
 
 // ===== ENEMIES =====
 const enemies=[];
@@ -383,51 +408,44 @@ function spawnEnemies(){
 
     const dist=Math.hypot(x-player.x,y-player.y);
 
-    // garante distância segura do player e paredes
     if(dist < MIN_SPAWN_DIST) continue;
-    if(!canMove(x, y, 0.35)) continue; // evita spawn em cantos
+    if(!canMove(x, y, 0.35)) continue;
+
+    const hp = Math.round(100 * diff.hp);
 
     enemies.push({
-  x,
-  y,
-  dir: Math.random() * Math.PI * 2,
-  speed: 0.006 + Math.random() * 0.004,
-  turnTimer: 80 + Math.random() * 160,
-  animTime: Math.random() * Math.PI * 2,
-  walkPhase: 0,
-  hp: 100,
-  maxHp: 100,
-  showHp: false,
-  dead: false,
-  deathAnim: 0,
-  aggressive: false,
-  alerted: false,
-  currentSpeed: 0,
-
-  
-
-});
-
+      x,
+      y,
+      dir: Math.random() * Math.PI * 2,
+      speed: (0.006 + Math.random() * 0.004) * diff.speed,
+      turnTimer: 80 + Math.random() * 160,
+      animTime: Math.random() * Math.PI * 2,
+      walkPhase: 0,
+      hp: hp,
+      maxHp: hp,
+      showHp: false,
+      dead: false,
+      deathAnim: 0,
+      aggressive: false,
+      alerted: false,
+      currentSpeed: 0,
+      boss: false,
+      scale: 1,
+      radius: 0.3
+    });
   }
 }
-
-
 
 // ===== INPUT =====
 const keys = {};
 
 window.onkeydown = (e) => {
+  if (!gameRunning) return;
   const k = e.key.toLowerCase();
   keys[k] = true;
 
-  // RELOAD
   if (k === "r") reload();
-
-  // USAR PORTAL
-  if (k === "e") {
-    // Só vai funcionar se o portal estiver ativo e o player estiver perto
-    usePortal();
-  }
+  if (k === "e") usePortal();
 };
 
 window.onkeyup = (e) => {
@@ -435,33 +453,54 @@ window.onkeyup = (e) => {
 };
 
 window.onmousedown = (e) => {
-  if (e.button === 0) shoot();   // clique esquerdo
-  if (e.button === 2) reload();  // clique direito
+  // CORREÇÃO: ignora cliques quando o jogo não está rodando (menus)
+  if (!gameRunning) return;
+
+  // CORREÇÃO: botão "VOLTAR AO MENU" da tela de morte agora funciona
+  if (playerDead) {
+    if (deathCam >= 1 && e.button === 0) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const bx = canvas.width / 2 - 140;
+      const by = canvas.height / 2 + 60;
+      if (mx >= bx && mx <= bx + 280 && my >= by && my <= by + 50) {
+        goToMenu();
+      }
+    }
+    return;
+  }
+
+  if (e.button === 0) shoot();
+  if (e.button === 2) reload();
 };
 
 window.oncontextmenu = (e) => e.preventDefault();
 
-
-
 // ===== INIT =====
 function initGame(){
-  canvas=document.getElementById('game');
-  ctx=canvas.getContext('2d');
-  canvas.width=innerWidth;
-  canvas.height=innerHeight;
-  spawnEnemies();
-  loop();
-  if (levelType === 'boss') {
-  spawnBoss();
-} else {
-  spawnEnemies();
-}
+  canvas = document.getElementById('game');
+  ctx = canvas.getContext('2d');
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
 
+  // CORREÇÃO: um único ponto de spawn (antes spawnEnemies rodava 2x e spawnBoss não existia)
+  resetGame();
+
+  for (const k in keys) keys[k] = false;
+
+  gameRunning = true;
+
+  // CORREÇÃO: o loop só é criado uma vez (antes duplicava ao voltar pro menu e jogar de novo)
+  if (!loopStarted) {
+    loopStarted = true;
+    loop();
+  }
 }
 
 // ===== ACTIONS =====
 function shoot(){
-  if (ammo <= 0 || isReloading) return;
+  if (ammo <= 0 || isReloading || playerDead) return;
 
   ammo--;
   recoil = 10;
@@ -471,15 +510,11 @@ function shoot(){
   checkHit();
 }
 
-
 function reload() {
-  if (mags <= 0 || ammo === maxAmmo || isReloading) return;
+  if (mags <= 0 || ammo === maxAmmo || isReloading || playerDead) return;
   isReloading = true;
   reloadAnim = 0;
 }
-
-
-
 
 // ===== HIT DETECTION =====
 function checkHit(){
@@ -497,27 +532,22 @@ function checkHit(){
 
     const dist = Math.hypot(dx, dy);
 
-    // Se o inimigo estiver muito longe, ignora
     if (dist > MAX_DEPTH) return;
 
-    // Projeção do inimigo no vetor forward
     const forwardDot = dx * fx + dy * fy;
-    if (forwardDot <= 0) return; // está atrás
+    if (forwardDot <= 0) return;
 
-    // Distância perpendicular da linha de tiro
     const perpDist = Math.abs(dx * fy - dy * fx);
 
-    const HIT_RADIUS = 0.3; // tamanho do "acerto"
+    const HIT_RADIUS = e.radius || 0.3;
 
     if (perpDist > HIT_RADIUS) return;
 
-    // Checa se existe parede no caminho
     const angToEnemy = Math.atan2(dy, dx);
     const hit = castRay(angToEnemy, dist);
 
     if (hit < dist - 0.1) return;
 
-    // Se chegou aqui, acertou
     if (dist < minDist){
       minDist = dist;
       closest = e;
@@ -528,6 +558,7 @@ function checkHit(){
     closest.hp -= 25;
     closest.showHp = true;
     closest.aggressive = true;
+    closest.alerted = true;
 
     spawnBlood(closest.x, closest.y);
 
@@ -552,7 +583,6 @@ function spawnBlood(x, y, amount = 6){
     });
   }
 }
-
 
 // ===== RAYCAST =====
 function castRay(a, maxDist=MAX_DEPTH){
@@ -592,7 +622,6 @@ function updatePhysics(){
   }
   if (canMove(nx, player.y)) player.x = clamp(nx, 1, mapSize - 1);
   if (canMove(player.x, ny)) player.y = clamp(ny, 1, mapSize - 1);
-
 }
 
 function updateEnemies(){
@@ -605,17 +634,12 @@ function updateEnemies(){
   })
   .forEach(e=>{
 
+    // CORREÇÃO: removido o código inalcançável que ficava depois do return
     if(e.dead){
       e.deathAnim--;
       return;
-
-// animação simples do sprite (ping-pong)
-e.animTime += 0.1;
-
-
     }
 
-    // distância até o player
     const dx = player.x - e.x;
     const dy = player.y - e.y;
     const dist = Math.hypot(dx, dy);
@@ -623,7 +647,7 @@ e.animTime += 0.1;
     // ===== ATAQUE AO PLAYER =====
     if (!playerDead && dist < ENEMY_MIN_DIST + 0.2) {
       if (damageCooldown <= 0) {
-        player.hp -= ENEMY_DAMAGE;
+        player.hp -= diff.dmg;
         damageFlash = 10;
         damageCooldown = DAMAGE_INTERVAL;
 
@@ -643,16 +667,13 @@ e.animTime += 0.1;
     // ===== DIREÇÃO =====
     if (e.alerted) {
       if (dist > ENEMY_MIN_DIST) {
-        // se aproxima
         e.dir = Math.atan2(dy, dx);
         e.currentSpeed = Math.min(e.currentSpeed + 0.0002, e.speed);
       } else {
-        // mantém distância (orbita levemente)
         e.currentSpeed = 0;
-        e.dir += 0.02; // efeito "cercando"
+        e.dir += 0.02;
       }
     } else {
-      // patrulha
       e.currentSpeed = Math.max(e.currentSpeed - 0.0002, 0);
 
       e.turnTimer--;
@@ -668,16 +689,13 @@ e.animTime += 0.1;
 
     // ===== REPULSÃO DE PAREDES =====
     const repulse = wallRepulsion(e.x, e.y, WALL_PUSH);
-nx += repulse.fx;
-ny += repulse.fy;
+    nx += repulse.fx;
+    ny += repulse.fy;
 
-// reforça distância das paredes
-if(!canMove(nx, ny, 0.35)){
-  e.currentSpeed = 0;
-  e.dir += 0.8; // vira
-  
-}
-
+    if(!canMove(nx, ny, 0.35)){
+      e.currentSpeed = 0;
+      e.dir += 0.8;
+    }
 
     // ===== MOVIMENTO SEGURO =====
     if (canMove(nx, e.y)) e.x = nx;
@@ -689,24 +707,21 @@ if(!canMove(nx, ny, 0.35)){
   });
 }
 
-   
 function update(){
 
   // ===== CHECA SE TERMINOU =====
-  if (!portalActive && enemyDead >= MAX_ENEMIES) {
+  if (!portalActive && enemyTotal > 0 && enemyDead >= enemyTotal) {
     portalActive = true;
-    portalX = 2.5; // spawn do player
-    portalY = 2.5;
+    portalX = spawnX;
+    portalY = spawnY;
   }
 
-  // ===== CHECA SE O PLAYER ESTÁ PERTO DO PORTAL =====
+  // ===== PORTAL =====
   if (portalActive) {
     const dx = portalX - player.x;
     const dy = portalY - player.y;
     const dist = Math.hypot(dx, dy);
     playerNearPortal = dist < 1.2;
-
-    // ===== CHECA SE TEM LINHA DE VISÃO pro portal =====
     portalVisible = hasLineOfSight(portalX, portalY);
   } else {
     playerNearPortal = false;
@@ -731,34 +746,32 @@ function update(){
     }
   }
 
+  // CORREÇÃO: sangue agora diminui a vida aqui (de trás pra frente), não dentro do draw
+  for (let i = bloodSplats.length - 1; i >= 0; i--) {
+    bloodSplats[i].life--;
+    if (bloodSplats[i].life <= 0) bloodSplats.splice(i, 1);
+  }
+
   if(recoil>0) recoil--;
   if(flash>0) flash--;
   if (damageCooldown > 0) damageCooldown--;
   if (damageFlash > 0) damageFlash--;
+  if (shootAnim > 0) shootAnim--;
 
-if (shootAnim > 0) shootAnim--;
-
-if (keys['e']) {
-  usePortal();
+  // (removido: usePortal() duplicado aqui; o E já é tratado no keydown)
 }
-
-
-}
-
 
 // ===== DRAW =====
 
- function drawBlood(){
-  // sangue no mapa (2D)
-  bloodSplats.forEach((b, idx)=>{
+function drawBlood(){
+  // CORREÇÃO: aqui só desenha; não usa mais splice dentro do forEach
+  bloodSplats.forEach((b)=>{
     const dx = b.x - player.x;
     const dy = b.y - player.y;
     const dist = Math.hypot(dx, dy);
 
-    // se longe demais, ignora
     if(dist > MAX_DEPTH) return;
 
-    // se não tiver LOS, ignora
     const ang = Math.atan2(dy, dx);
     const hit = castRay(ang, dist);
     if(hit < dist - 0.1) return;
@@ -779,16 +792,18 @@ if (keys['e']) {
     ctx.ellipse(0, 0, size*0.8, size*0.5, 0, 0, Math.PI*2);
     ctx.fill();
     ctx.restore();
-
-    b.life--;
-    if(b.life <= 0) bloodSplats.splice(idx, 1);
   });
 }
 
-
-
 function drawEnemies(){
-  enemies.forEach(e=>{
+  // CORREÇÃO: ordena do mais longe pro mais perto (inimigo perto não fica atrás de um longe)
+  const sorted = enemies.slice().sort((a,b)=>{
+    const da = Math.hypot(a.x-player.x, a.y-player.y);
+    const db = Math.hypot(b.x-player.x, b.y-player.y);
+    return db - da;
+  });
+
+  sorted.forEach(e=>{
     if(e.dead && e.deathAnim <= 0) return;
 
     const dx = e.x - player.x;
@@ -803,37 +818,45 @@ function drawEnemies(){
     const screenX = Math.floor((angle + FOV / 2) / FOV * canvas.width);
     if (screenX < 0 || screenX >= canvas.width) return;
 
-    // checa parede na frente (oclusão)
     const dWall = wallDepthBuffer[screenX];
     if (dWall && dWall < dist - 0.4) return;
 
-    let size = canvas.height / Math.max(dist, 0.0001);
+    let size = canvas.height / Math.max(dist, 0.0001) * (e.scale || 1);
     let alpha = 1;
 
     if (e.dead) {
-      alpha = e.deathAnim / 30;
+      alpha = Math.max(e.deathAnim, 0) / 30;
       size *= alpha;
     }
 
     const x = screenX;
     const y = canvas.height / 2;
 
-    // alterna sprite (animação)
-    const frame = Math.floor(e.animTime) % 2;
-    const img = frame === 0 ? enemyImg1 : enemyImg2;
+    // escolhe o sprite
+    let img;
+    if (e.boss) {
+      // 3 fases do boss conforme a vida
+      const ratio = e.hp / e.maxHp;
+      img = ratio > 0.66 ? bossImgs[0] : (ratio > 0.33 ? bossImgs[1] : bossImgs[2]);
+    } else {
+      const frame = Math.floor(e.animTime) % 2;
+      img = frame === 0 ? enemyImg1 : enemyImg2;
+    }
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.drawImage(
-      img,
-      x - size * 0.25,
-      y - size * 0.5,
-      size * 0.5,
-      size
-    );
+    if (img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(
+        img,
+        x - size * 0.25,
+        y - size * 0.5,
+        size * 0.5,
+        size
+      );
+    }
     ctx.restore();
 
-    // barra de vida (só se levou dano)
+    // barra de vida
     if (e.showHp && !e.dead) {
       const barW = size * 0.5;
       const barH = 6;
@@ -848,11 +871,11 @@ function drawEnemies(){
   });
 }
 
-
-
-
 function drawHUD(){
   const w=canvas.width,h=canvas.height;
+
+  // CORREÇÃO: textos do HUD sempre alinhados à esquerda (antes herdavam o "center" de outras funções)
+  ctx.textAlign = 'left';
 
   const hudY = h - 60;
 
@@ -895,24 +918,21 @@ function drawHUD(){
 
   const cx=w/2, cy=h/2;
   ctx.strokeStyle='#ff0000';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx-8,cy); ctx.lineTo(cx+8,cy);
   ctx.moveTo(cx,cy-8); ctx.lineTo(cx,cy+8);
   ctx.stroke();
 
-if (isReloading) {
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 18px Arial';
-  ctx.fillText('RECARREGANDO...', 30, canvas.height - 80);
-}
-
-
-
+  if (isReloading) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 18px Arial';
+    ctx.fillText('RECARREGANDO...', 30, canvas.height - 80);
+  }
 }
 
 function drawEnemyCounter(){
   const w = canvas.width;
-  const h = canvas.height;
 
   const boxW = 260;
   const boxH = 50;
@@ -920,25 +940,23 @@ function drawEnemyCounter(){
   const x = w/2 - boxW/2;
   const y = 18;
 
-  // fundo do box
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.fillRect(x, y, boxW, boxH);
 
-  // borda
   ctx.strokeStyle = '#ff0000';
   ctx.lineWidth = 2;
   ctx.strokeRect(x, y, boxW, boxH);
 
-  // texto
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 18px Arial';
   ctx.textAlign = 'center';
-  ctx.fillText(`ENEMIGOS: ${enemyDead} / ${enemyTotal}`, w/2, y + 32);
+  // CORREÇÃO: "ENEMIGOS" -> "INIMIGOS"
+  const label = levelType === 'boss' ? 'BOSS' : 'INIMIGOS';
+  ctx.fillText(`${label}: ${enemyDead} / ${enemyTotal}`, w/2, y + 32);
 }
 
-
 function draw(){
-  ctx.resetTransform(); // <---- MUITO IMPORTANTE
+  ctx.resetTransform();
 
   // ===== CÂMERA DE MORTE =====
   let camOffset = 0;
@@ -967,7 +985,7 @@ function draw(){
     ctx.fillRect(i, canvas.height/2 - h/2, 1, h);
   }
 
-  // ===== Se morreu, desenha tela de morte =====
+  // ===== TELA DE MORTE =====
   if (playerDead && deathCam >= 1) {
     ctx.resetTransform();
 
@@ -989,19 +1007,13 @@ function draw(){
     ctx.font = 'bold 22px Arial';
     ctx.fillText('VOLTAR AO MENU', canvas.width/2, canvas.height/2 + 95);
 
-    return; // <--- PARA A EXECUÇÃO DO RESTO DO DRAW
+    return;
   }
 
-   drawBlood();
-
-  // ===== ENEMIES =====
+  drawBlood();
   drawEnemies();
-
   drawWeapon();
-
   drawPortalAndArrow();
-
-
 
   // ===== FLASH DE DANO =====
   if (damageFlash > 0) {
@@ -1014,10 +1026,7 @@ function draw(){
     ctx.fillRect(0,0,canvas.width,canvas.height);
   }
 
-  // ===== HUD =====
   drawHUD();
-
-  // ===== CONTADOR =====
   drawEnemyCounter();
 }
 
@@ -1027,31 +1036,23 @@ function drawWeapon(){
   const w = canvas.width;
   const h = canvas.height;
 
-  // posição lateral estilo FPS
-  let gunX = w / 2 - 260;   // mais pro centro
-let gunY = h - 280;       // sobe um pouco (alinha o cano)
+  let gunX = w / 2 - 260;
+  let gunY = h - 280;
 
-
-  // recoil
   gunY += recoil * 2;
 
-  // animação de tiro (rápida)
   if (shootAnim > 0) {
     gunY -= shootAnim * 3;
   }
 
-  // animação de recarga (desce e sobe)
   if (isReloading) {
     const t = reloadAnim / RELOAD_TIME;
     gunY += Math.sin(t * Math.PI) * 190;
-
   }
   gunX += recoil * 0.5;
 
   ctx.drawImage(gunImg, gunX, gunY, 520, 300);
-
 }
-
 
 function drawPortalAndArrow() {
   if (!portalActive) return;
@@ -1059,7 +1060,6 @@ function drawPortalAndArrow() {
   const w = canvas.width;
   const h = canvas.height;
 
-  // --- 1) Mensagem no centro ---
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 28px Arial';
   ctx.textAlign = 'center';
@@ -1069,7 +1069,7 @@ function drawPortalAndArrow() {
   const dy = portalY - player.y;
   const dist = Math.hypot(dx, dy);
 
-  // --- 2) PORTAL (só aparece se tiver LOS) ---
+  // --- PORTAL (só aparece se tiver linha de visão) ---
   if (portalVisible && dist < MAX_DEPTH) {
     let ang = Math.atan2(dy, dx) - player.angle;
     ang = Math.atan2(Math.sin(ang), Math.cos(ang));
@@ -1104,23 +1104,21 @@ function drawPortalAndArrow() {
     }
   }
 
-  // --- 3) Seta melhor (mais clara) ---
+  // --- SETA ---
   let angleToPortal = Math.atan2(dy, dx);
   let relative = angleToPortal - player.angle;
   relative = Math.atan2(Math.sin(relative), Math.cos(relative));
 
   const arrowX = w / 2;
-  const arrowY = 60;
+  const arrowY = 130;
 
   ctx.save();
   ctx.translate(arrowX, arrowY);
   ctx.rotate(relative);
 
-  // corpo da seta (fundo preto)
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(-6, 0, 12, 60);
 
-  // cabeça da seta (fundo preto)
   ctx.beginPath();
   ctx.moveTo(-16, 0);
   ctx.lineTo(16, 0);
@@ -1128,7 +1126,6 @@ function drawPortalAndArrow() {
   ctx.closePath();
   ctx.fill();
 
-  // seta vermelha por cima
   ctx.fillStyle = '#ff0000';
   ctx.fillRect(-4, 0, 8, 55);
 
@@ -1141,7 +1138,7 @@ function drawPortalAndArrow() {
 
   ctx.restore();
 
-  // --- 4) Texto "aperte E" quando perto ---
+  // --- "aperte E" quando perto ---
   if (playerNearPortal) {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 24px Arial';
@@ -1150,25 +1147,11 @@ function drawPortalAndArrow() {
   }
 }
 
-
-
-
-function goToWin(){
-  gameScreen.classList.add('hidden');
-  menu.classList.remove('hidden');
-  menu.innerHTML = `
-    <div style="position:absolute;top:30%;left:10%;color:#fff">
-      <h1 style="font-size:64px;color:#ff0000">VOCÊ VENCEU!</h1>
-      <p style="font-size:24px">O portal te levou para o próximo nível.</p>
-      <button onclick="location.reload()">JOGAR DE NOVO</button>
-    </div>
-  `;
-}
-
-
 function loop(){
-  update();
-  draw();
+  if (gameRunning) {
+    update();
+    draw();
+  }
   requestAnimationFrame(loop);
 }
 </script>

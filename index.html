@@ -2,6 +2,7 @@
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Hell Shooter</title>
 <style>
 html, body {
@@ -23,7 +24,10 @@ button {
   cursor: pointer;
 }
 .hidden { display: none; }
-#menu, #difficulty, #loading, #gameScreen {
+.opt { margin:14px 0; font-size:18px; }
+.opt input[type=range] { width:220px; vertical-align:middle; margin-left:10px; accent-color:#aa0000; }
+#options h1 { font-size:64px; color:#ff0000; }
+#menu, #difficulty, #options, #loading, #gameScreen {
   position: absolute;
   width: 100%;
   height: 100%;
@@ -41,6 +45,26 @@ button {
 #controls { position:absolute; top:10px; left:10px; font-size:12px; line-height:1.4; opacity:.8; z-index:2; }
 @keyframes blink { 50%{opacity:.2;} }
 canvas{display:block;}
+body { overscroll-behavior:none; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+
+/* ===== CONTROLES DE TOQUE (só aparecem em telas de toque) ===== */
+#touchUI, #cutSkip, #rotateMsg { display:none; }
+body.touch #controls { display:none; }
+body.touch #gameScreen:not(.hidden) #touchUI { display:block; }
+body.touch #cutSkip { display:block; position:absolute; top:14px; right:14px; padding:8px 14px; border:1px solid #a00; color:#e44; font-size:14px; z-index:11; }
+@media (pointer:coarse) and (orientation:portrait) {
+  #rotateMsg { display:flex; position:fixed; inset:0; z-index:99; background:#000; color:#f33; font-size:22px; font-weight:bold; text-align:center; align-items:center; justify-content:center; padding:30px; }
+}
+#touchUI { position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none; z-index:5; touch-action:none; }
+#lookPad { position:absolute; right:0; top:0; width:55%; bottom:60px; pointer-events:auto; }
+#joy { position:absolute; left:30px; bottom:90px; width:140px; height:140px; border-radius:50%; background:rgba(255,255,255,.08); border:2px solid rgba(255,0,0,.5); pointer-events:auto; }
+#joyKnob { position:absolute; left:45px; top:45px; width:50px; height:50px; border-radius:50%; background:rgba(255,0,0,.55); }
+.tbtn { position:absolute; pointer-events:auto; border-radius:50%; background:rgba(120,0,0,.55); border:2px solid #f00; color:#fff; font:bold 13px Arial; display:flex; align-items:center; justify-content:center; text-align:center; }
+#btnFire { right:30px; bottom:90px; width:100px; height:100px; font-size:18px; }
+#btnReload { right:145px; bottom:100px; width:64px; height:64px; }
+#btnWeapon { right:40px; bottom:205px; width:64px; height:64px; }
+#btnPortal { right:125px; bottom:185px; width:64px; height:64px; }
+#btnPause { left:10px; top:10px; width:44px; height:44px; }
 #cutscene { position:absolute; width:100%; height:100%; background:#000; z-index:10; cursor:pointer; }
 #cutText { position:absolute; left:12%; right:12%; top:35%; font-family:"Courier New",monospace; font-size:28px; line-height:1.6; color:#e8e8e8; white-space:pre-wrap; text-shadow:0 0 8px #800; }
 #cutHint { position:absolute; bottom:24px; width:100%; text-align:center; font-size:13px; color:#a00; animation: blink 1.5s infinite; }
@@ -52,9 +76,9 @@ canvas{display:block;}
   <div class="menuContent">
     <h1>HELL SHOOTER</h1>
     <button onclick="openDifficulty()">COMEÇAR JOGO</button><br>
-    <button>OPÇÕES</button>
+    <button onclick="openOptions()">OPÇÕES</button>
   </div>
-  <div id="footer">alpha 0.0.5</div>
+  <div id="footer">alpha 0.0.7</div>
 </div>
 
 <div id="difficulty" class="hidden">
@@ -67,12 +91,26 @@ canvas{display:block;}
   </div>
 </div>
 
+<div id="options" class="hidden">
+  <div class="menuContent">
+    <h1>OPÇÕES</h1>
+    <div class="opt">Volume dos efeitos <input id="optSfx" type="range" min="0" max="100" oninput="setOpt('sfx', this.value/100)"></div>
+    <div class="opt">Volume da música <input id="optMusic" type="range" min="0" max="100" oninput="setOpt('music', this.value/100)"></div>
+    <div class="opt">Sensibilidade do mouse <input id="optSens" type="range" min="10" max="60" oninput="setOpt('sens', this.value/10000)"></div>
+    <div class="opt"><label><input id="optMouse" type="checkbox" onchange="setOpt('mouse', this.checked)"> Mouse look (captura o mouse)</label></div>
+    <button onclick="closeOptions()">VOLTAR</button>
+  </div>
+</div>
+
 <div id="loading" class="hidden">
   <div id="loadingText">LOADING...</div>
   <div id="loadingBar"><div id="loadingProgress"></div></div>
 </div>
 
+<div id="rotateMsg">GIRE O CELULAR<br>PARA O MODO PAISAGEM</div>
+
 <div id="cutscene" class="hidden">
+  <div id="cutSkip" onclick="event.stopPropagation(); endCutscene();">PULAR</div>
   <div id="cutText"></div>
   <div id="cutHint">clique ou ESPAÇO para continuar &nbsp;|&nbsp; ESC para pular</div>
 </div>
@@ -89,6 +127,15 @@ canvas{display:block;}
     P: pausar
   </div>
   <canvas id="game"></canvas>
+  <div id="touchUI">
+    <div id="lookPad"></div>
+    <div id="joy"><div id="joyKnob"></div></div>
+    <div class="tbtn" id="btnFire">FOGO</div>
+    <div class="tbtn" id="btnReload">RECAR.</div>
+    <div class="tbtn" id="btnWeapon">ARMA</div>
+    <div class="tbtn" id="btnPortal">USAR</div>
+    <div class="tbtn" id="btnPause">II</div>
+  </div>
 </div>
 
 <script>
@@ -201,6 +248,104 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') endCutscene();
 });
 
+// ===== CONFIGURAÇÕES (salvas no navegador) =====
+const settings = { sfx: 0.7, music: 0.4, sens: 0.0025, mouse: true };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('hs_settings') || '{}')); } catch (err) {}
+function saveSettings(){ try { localStorage.setItem('hs_settings', JSON.stringify(settings)); } catch (err) {} }
+
+function openOptions(){
+  document.getElementById('optSfx').value = Math.round(settings.sfx * 100);
+  document.getElementById('optMusic').value = Math.round(settings.music * 100);
+  document.getElementById('optSens').value = Math.round(settings.sens * 10000);
+  document.getElementById('optMouse').checked = settings.mouse;
+  menu.classList.add('hidden');
+  document.getElementById('options').classList.remove('hidden');
+}
+function closeOptions(){
+  document.getElementById('options').classList.add('hidden');
+  menu.classList.remove('hidden');
+}
+function setOpt(key, value){
+  settings[key] = value;
+  saveSettings();
+  if (key === 'mouse') mouseLookEnabled = value && !isTouch;
+  if (key === 'music' && musicGain) musicGain.gain.value = settings.music * 0.25;
+}
+
+// ===== PONTUAÇÃO =====
+let score = 0, combo = 0, comboT = 0;
+let highScore = 0;
+try { highScore = +localStorage.getItem('hs_high') || 0; } catch (err) {}
+function saveHigh(){
+  if (score > highScore) {
+    highScore = score;
+    try { localStorage.setItem('hs_high', String(highScore)); } catch (err) {}
+  }
+}
+function addKill(e){
+  combo = comboT > 0 ? Math.min(4, combo + 1) : 1;   // matar rápido aumenta o combo (até x4)
+  comboT = 180;
+  score += (e.boss ? 1000 : e.brute ? 150 : 100) * combo;
+}
+
+// ===== MÚSICA AMBIENTE (sintetizada) =====
+let musicGain = null, musicOn = false, musicTimer = null, droneOscs = [];
+function startMusic(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (musicOn) return;
+    musicOn = true;
+    musicGain = audioCtx.createGain();
+    musicGain.gain.value = settings.music * 0.25;
+    musicGain.connect(audioCtx.destination);
+
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    lp.connect(musicGain);
+
+    droneOscs = [55, 55.7, 82.4].map(f => {
+      const o = audioCtx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(lp);
+      o.start();
+      return o;
+    });
+
+    const lfo = audioCtx.createOscillator();
+    const lg = audioCtx.createGain();
+    lfo.frequency.value = 0.15;
+    lg.gain.value = 120;
+    lfo.connect(lg); lg.connect(lp.frequency);
+    lfo.start();
+    droneOscs.push(lfo);
+
+    let step = 0;
+    const notes = [41.2, 41.2, 49, 41.2, 36.7, 41.2, 55, 49];
+    musicTimer = setInterval(() => {
+      if (!musicOn || paused) return;
+      const t = audioCtx.currentTime;
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'square';
+      o.frequency.value = notes[step % 8] * (levelType === 'boss' ? 1.5 : 1);
+      step++;
+      g.gain.setValueAtTime(0.5, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      o.connect(g); g.connect(musicGain);
+      o.start(t); o.stop(t + 0.25);
+    }, 250);
+  } catch (err) {}
+}
+function stopMusic(){
+  musicOn = false;
+  clearInterval(musicTimer);
+  droneOscs.forEach(o => { try { o.stop(); } catch (err) {} });
+  droneOscs = [];
+  if (musicGain) { try { musicGain.disconnect(); } catch (err) {} musicGain = null; }
+}
+
 // ===== MENU FLOW =====
 function openDifficulty(){ menu.classList.add('hidden'); difficulty.classList.remove('hidden'); }
 function backToMenu(){ difficulty.classList.add('hidden'); menu.classList.remove('hidden'); }
@@ -229,6 +374,7 @@ function startGame(level){
 
 function goToMenu(){
   gameRunning = false;
+  stopMusic();
   releasePointer();
   gameScreen.classList.add('hidden');
   menu.classList.remove('hidden');
@@ -240,6 +386,9 @@ function goToWin(){
   gameRunning = false;
   releasePointer();
   gameScreen.classList.add('hidden');
+  stopMusic();
+  score += player.hp * 10 + mags * 20;   // bônus por vida e pentes restantes
+  saveHigh();
   playCutscene(END_PAGES, showWinScreen);
 }
 
@@ -249,6 +398,7 @@ function showWinScreen(){
     <div style="position:absolute;top:30%;left:10%;color:#fff">
       <h1 style="font-size:64px;color:#ff0000">VOCÊ VENCEU!</h1>
       <p style="font-size:24px">O boss caiu e o portal te levou para fora do inferno.</p>
+      <p style="font-size:22px;color:#ffaa00">PONTOS: ${score} &nbsp;|&nbsp; RECORDE: ${highScore}</p>
       <button onclick="location.reload()">JOGAR DE NOVO</button>
     </div>
   `;
@@ -464,6 +614,9 @@ function resetGame(){
   levelEnemies = 12;
   weapon = 'rifle';
   shells = 12;
+  score = 0;
+  combo = 0;
+  comboT = 0;
   fireCd = 0;
   mouseHeld = false;
   paused = false;
@@ -623,7 +776,7 @@ window.onkeyup = (e) => {
 };
 
 // ===== MOUSE LOOK (Pointer Lock) =====
-const mouseLookEnabled = true;   // coloque false para desligar o mouse look
+let mouseLookEnabled = settings.mouse;   // muda em OPÇÕES
 const MOUSE_SENS = 0.0025;
 
 function isPointerLocked(){
@@ -647,7 +800,7 @@ document.addEventListener('pointerlockchange', () => {
 
 window.onmousemove = (e) => {
   if (!gameRunning || playerDead) return;
-  if (isPointerLocked()) player.angle += e.movementX * MOUSE_SENS;
+  if (isPointerLocked()) player.angle += e.movementX * settings.sens;
 };
 
 window.onmousedown = (e) => {
@@ -681,6 +834,109 @@ window.onmousedown = (e) => {
 
 window.oncontextmenu = (e) => e.preventDefault();
 
+// ===== CONTROLES DE TOQUE (celular) =====
+const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+
+// ajusta o canvas quando o celular gira
+window.addEventListener('resize', () => {
+  if (canvas) { canvas.width = innerWidth; canvas.height = innerHeight; }
+});
+
+if (isTouch) {
+  mouseLookEnabled = false;                // no celular não existe captura de mouse
+  document.body.classList.add('touch');
+
+  // enquanto joga, bloqueia o "mouse falso" que o navegador gera ao tocar
+  window.addEventListener('touchstart', (e) => {
+    if (!gameRunning) return;
+    e.preventDefault();
+    // toque no botão "VOLTAR AO MENU" da tela de morte
+    if (playerDead && deathCam >= 1) {
+      const t = e.touches[e.touches.length - 1];
+      const bx = canvas.width / 2 - 140, by = canvas.height / 2 + 60;
+      if (t.clientX >= bx && t.clientX <= bx + 280 && t.clientY >= by && t.clientY <= by + 50) goToMenu();
+    }
+  }, { passive: false });
+
+  const joy = document.getElementById('joy');
+  const knob = document.getElementById('joyKnob');
+  const pad = document.getElementById('lookPad');
+  const JOY_MAX = 60;
+  let joyId = null, lookId = null, lastX = 0;
+
+  function findTouch(e, id){
+    for (const t of e.changedTouches) if (t.identifier === id) return t;
+    return null;
+  }
+
+  function joyMove(t){
+    const r = joy.getBoundingClientRect();
+    let dx = t.clientX - (r.left + r.width / 2);
+    let dy = t.clientY - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > JOY_MAX) { dx *= JOY_MAX / len; dy *= JOY_MAX / len; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const nx = dx / JOY_MAX, ny = dy / JOY_MAX;
+    keys['w'] = ny < -0.35;
+    keys['s'] = ny > 0.35;
+    keys['e'] = nx > 0.35;     // direita (strafe)
+    keys['q'] = nx < -0.35;    // esquerda (strafe)
+  }
+  function joyReset(){
+    joyId = null;
+    knob.style.transform = 'translate(0px, 0px)';
+    keys['w'] = keys['s'] = keys['e'] = keys['q'] = false;
+  }
+
+  joy.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    joyId = t.identifier;
+    joyMove(t);
+  }, { passive: false });
+  joy.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = findTouch(e, joyId);
+    if (t) joyMove(t);
+  }, { passive: false });
+  ['touchend', 'touchcancel'].forEach(ev => joy.addEventListener(ev, (e) => {
+    if (findTouch(e, joyId)) joyReset();
+  }));
+
+  // arrastar o dedo na metade direita = olhar
+  pad.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (paused) { paused = false; return; }
+    const t = e.changedTouches[0];
+    lookId = t.identifier;
+    lastX = t.clientX;
+  }, { passive: false });
+  pad.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = findTouch(e, lookId);
+    if (!t) return;
+    if (!playerDead && !paused) player.angle += (t.clientX - lastX) * settings.sens * 2.8;
+    lastX = t.clientX;
+  }, { passive: false });
+  ['touchend', 'touchcancel'].forEach(ev => pad.addEventListener(ev, (e) => {
+    if (findTouch(e, lookId)) lookId = null;
+  }));
+
+  function bindBtn(id, down, up){
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); down(); }, { passive: false });
+    if (up) ['touchend', 'touchcancel'].forEach(ev => el.addEventListener(ev, (e) => { e.preventDefault(); up(); }, { passive: false }));
+  }
+
+  bindBtn('btnFire',
+    () => { if (paused) { paused = false; return; } mouseHeld = true; shoot(); },
+    () => { mouseHeld = false; });
+  bindBtn('btnReload', () => reload());
+  bindBtn('btnWeapon', () => { if (!isReloading) weapon = weapon === 'rifle' ? 'shotgun' : 'rifle'; });
+  bindBtn('btnPortal', () => usePortal());
+  bindBtn('btnPause', () => { paused = !paused; if (paused) { mouseHeld = false; joyReset(); } });
+}
+
 // ===== INIT =====
 function initGame(){
   canvas = document.getElementById('game');
@@ -694,6 +950,7 @@ function initGame(){
   for (const k in keys) keys[k] = false;
 
   gameRunning = true;
+  startMusic();
 
   // CORREÇÃO: o loop só é criado uma vez (antes duplicava ao voltar pro menu e jogar de novo)
   if (!loopStarted) {
@@ -823,6 +1080,7 @@ const SFX = {  // [onda, freq inicial, freq final, duração, volume]
 function sfx(name){
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();   // celulares começam com o áudio travado
     const S = SFX[name];
     const t = audioCtx.currentTime;
     const o = audioCtx.createOscillator();
@@ -830,7 +1088,7 @@ function sfx(name){
     o.type = S[0];
     o.frequency.setValueAtTime(S[1], t);
     o.frequency.exponentialRampToValueAtTime(S[2], t + S[3]);
-    g.gain.setValueAtTime(S[4], t);
+    g.gain.setValueAtTime(Math.max(0.0002, S[4] * settings.sfx * 1.4), t);
     g.gain.exponentialRampToValueAtTime(0.001, t + S[3]);
     o.connect(g); g.connect(audioCtx.destination);
     o.start(t); o.stop(t + S[3]);
@@ -847,6 +1105,7 @@ function hurtPlayer(dmg){
     playerDead = true;
     deathCam = 0;
     releasePointer();
+    saveHigh();
   }
 }
 
@@ -886,6 +1145,7 @@ function updateProjectiles(){
 const pickups = [];
 
 function dropLoot(e){
+  addKill(e);   // chamado sempre que um inimigo morre
   if (e.boss) return;
   const r = Math.random();
   if (r < 0.25) pickups.push({ x: e.x, y: e.y, type: 'hp' });
@@ -1284,7 +1544,7 @@ function update(){
     updateEnemies();
     updateProjectiles();
     updatePickups();
-    if (mouseHeld && isPointerLocked()) shoot();
+    if (mouseHeld && (isPointerLocked() || isTouch)) shoot();
   }
 
   if (isReloading) {
@@ -1309,6 +1569,7 @@ function update(){
   if (damageFlash > 0) damageFlash--;
   if (shootAnim > 0) shootAnim--;
   if (fireCd > 0) fireCd--;
+  if (comboT > 0) { comboT--; if (comboT === 0) combo = 0; }
 
   // (removido: usePortal() duplicado aqui; o E já é tratado no keydown)
 }
@@ -1524,6 +1785,10 @@ function drawEnemyCounter(){
   // CORREÇÃO: "ENEMIGOS" -> "INIMIGOS"
   const label = levelType === 'boss' ? 'BOSS' : 'INIMIGOS';
   ctx.fillText(`FASE ${level}/${LAST_LEVEL} · ${label}: ${enemyDead} / ${enemyTotal}`, w/2, y + 32);
+
+  ctx.font = 'bold 16px Arial';
+  ctx.fillStyle = '#ffaa00';
+  ctx.fillText(`PONTOS ${score}` + (combo > 1 ? `   COMBO x${combo}` : ''), w/2, y + 78);
 }
 
 function draw(){
@@ -1598,6 +1863,9 @@ function draw(){
 
     ctx.font = '20px Arial';
     ctx.fillText('O inferno te venceu.', canvas.width/2, canvas.height/2 + 10);
+    ctx.fillStyle = '#ffaa00';
+    ctx.fillText(`PONTOS: ${score}   RECORDE: ${highScore}`, canvas.width/2, canvas.height/2 + 150);
+    ctx.fillStyle = '#ff0000';
 
     ctx.fillStyle = '#550000';
     ctx.fillRect(canvas.width/2 - 140, canvas.height/2 + 60, 280, 50);

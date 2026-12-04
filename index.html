@@ -41,6 +41,9 @@ button {
 #controls { position:absolute; top:10px; left:10px; font-size:12px; line-height:1.4; opacity:.8; z-index:2; }
 @keyframes blink { 50%{opacity:.2;} }
 canvas{display:block;}
+#cutscene { position:absolute; width:100%; height:100%; background:#000; z-index:10; cursor:pointer; }
+#cutText { position:absolute; left:12%; right:12%; top:35%; font-family:"Courier New",monospace; font-size:28px; line-height:1.6; color:#e8e8e8; white-space:pre-wrap; text-shadow:0 0 8px #800; }
+#cutHint { position:absolute; bottom:24px; width:100%; text-align:center; font-size:13px; color:#a00; animation: blink 1.5s infinite; }
 </style>
 </head>
 <body>
@@ -51,7 +54,7 @@ canvas{display:block;}
     <button onclick="openDifficulty()">COMEÇAR JOGO</button><br>
     <button>OPÇÕES</button>
   </div>
-  <div id="footer">alpha 0.0.3</div>
+  <div id="footer">alpha 0.0.5</div>
 </div>
 
 <div id="difficulty" class="hidden">
@@ -69,14 +72,21 @@ canvas{display:block;}
   <div id="loadingBar"><div id="loadingProgress"></div></div>
 </div>
 
+<div id="cutscene" class="hidden">
+  <div id="cutText"></div>
+  <div id="cutHint">clique ou ESPAÇO para continuar &nbsp;|&nbsp; ESC para pular</div>
+</div>
+
 <div id="gameScreen" class="hidden">
   <div id="controls">
     W/S: mover<br>
     Q/E: andar de lado<br>
     A/D ou mouse: olhar<br>
-    LMB: atirar<br>
+    LMB (segure): atirar<br>
     RMB / R: recarregar<br>
-    F: usar portal
+    1 / 2: rifle / escopeta<br>
+    F: usar portal<br>
+    P: pausar
   </div>
   <canvas id="game"></canvas>
 </div>
@@ -108,6 +118,10 @@ let playerNearPortal = false;
 let portalVisible = false;
 const bloodSplats = [];
 let levelType = 'normal';  // 'normal' | 'boss'
+let level = 1;
+const LAST_LEVEL = 3;      // fases 1 e 2 normais, fase 3 = boss
+let levelEnemies = 12;
+const LEVEL_NAMES = ['', 'PORTÕES DO INFERNO', 'CÂMARAS DE SANGUE', 'O DEVORADOR DE ALMAS'];
 
 // ===== DIFICULDADE =====
 const DIFFICULTIES = {
@@ -116,6 +130,76 @@ const DIFFICULTIES = {
   dificil: { hp: 1.25, speed: 1.25, dmg: 8 }
 };
 let diff = DIFFICULTIES.normal;
+
+// ===== HISTÓRIA / CUTSCENES =====
+const INTRO_PAGES = [
+  "ANO 2147.\n\nA colônia mineradora de HELLGATE perdeu contato com a Terra há 13 dias.",
+  "Durante uma escavação profunda, os mineradores abriram algo que nunca deveria existir:\n\num portal para o inferno.",
+  "Em poucas horas, a base inteira foi consumida.\n\nVocê é o único sobrevivente.\nSargento da Legião Carmesim.",
+  "Com um rifle e meia dúzia de pentes, você precisa atravessar as câmaras infernais, derrubar o DEVORADOR DE ALMAS e fechar o portal para sempre.",
+  "Sem volta.\nSem misericórdia.\n\nRASGUE E DESTRUA."
+];
+const END_PAGES = [
+  "O Devorador de Almas tomba.\nO portal começa a colapsar ao seu redor.",
+  "Silêncio.\n\nPela primeira vez em 13 dias, Hellgate respira.",
+  "Mas, lá no fundo, algo ainda sussurra o seu nome...",
+  "FIM DA ALPHA.\n\nO inferno ainda não acabou."
+];
+
+let cutsceneActive = false, cutPages = [], cutIndex = 0, cutTyping = false, cutTimer = null, cutDone = null;
+
+function playCutscene(pages, onEnd){
+  cutsceneActive = true;
+  cutPages = pages;
+  cutIndex = 0;
+  cutDone = onEnd;
+  document.getElementById('cutscene').classList.remove('hidden');
+  showCutPage();
+}
+
+function showCutPage(){
+  const el = document.getElementById('cutText');
+  const full = cutPages[cutIndex];
+  let i = 0;
+  el.textContent = '';
+  cutTyping = true;
+  clearInterval(cutTimer);
+  cutTimer = setInterval(() => {
+    i++;
+    el.textContent = full.slice(0, i);
+    if (i % 3 === 0 && full[i - 1] !== ' ' && full[i - 1] !== '\n') sfx('type');
+    if (i >= full.length) { clearInterval(cutTimer); cutTyping = false; }
+  }, 35);
+}
+
+function advanceCutscene(){
+  if (!cutsceneActive) return;
+  if (cutTyping) {   // primeiro clique completa o texto
+    clearInterval(cutTimer);
+    document.getElementById('cutText').textContent = cutPages[cutIndex];
+    cutTyping = false;
+    return;
+  }
+  cutIndex++;
+  if (cutIndex >= cutPages.length) endCutscene();
+  else showCutPage();
+}
+
+function endCutscene(){
+  clearInterval(cutTimer);
+  cutsceneActive = false;
+  document.getElementById('cutscene').classList.add('hidden');
+  const cb = cutDone;
+  cutDone = null;
+  if (cb) cb();
+}
+
+document.getElementById('cutscene').onclick = advanceCutscene;
+document.addEventListener('keydown', (e) => {
+  if (!cutsceneActive) return;
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); advanceCutscene(); }
+  if (e.key === 'Escape') endCutscene();
+});
 
 // ===== MENU FLOW =====
 function openDifficulty(){ menu.classList.add('hidden'); difficulty.classList.remove('hidden'); }
@@ -135,8 +219,10 @@ function startGame(level){
     if (p >= 100) {
       clearInterval(i);
       loading.classList.add('hidden');
-      gameScreen.classList.remove('hidden');
-      initGame();
+      playCutscene(INTRO_PAGES, () => {
+        gameScreen.classList.remove('hidden');
+        initGame();
+      });
     }
   }, 100);
 }
@@ -154,6 +240,10 @@ function goToWin(){
   gameRunning = false;
   releasePointer();
   gameScreen.classList.add('hidden');
+  playCutscene(END_PAGES, showWinScreen);
+}
+
+function showWinScreen(){
   menu.classList.remove('hidden');
   menu.innerHTML = `
     <div style="position:absolute;top:30%;left:10%;color:#fff">
@@ -183,6 +273,14 @@ let recoil = 0;
 let flash = 0;
 let shootAnim = 0;
 
+let weapon = 'rifle';      // 'rifle' | 'shotgun'
+let shells = 12;           // cartuchos da escopeta (sem recarga)
+let fireCd = 0;            // intervalo entre tiros
+let mouseHeld = false;
+let paused = false;
+let bobT = 0;              // balanço da arma ao andar
+let bannerText = '', bannerT = 0;
+
 // ===== SPRITES =====
 const gunImg = new Image();
 gunImg.src = 'gun.png';
@@ -204,7 +302,7 @@ let mapSize = 20;
 const map = [];
 
 function generateNormalMap(){
-  mapSize = 20;
+  mapSize = 20 + (level - 1) * 4;   // mapas maiores a cada fase
   map.length = 0;
 
   for (let y = 0; y < mapSize; y++) {
@@ -294,26 +392,82 @@ function enterBossRoom(){
   player.angle = 0;
 
   bloodSplats.length = 0;
+  projectiles.length = 0;
+  pickups.length = 0;
   portalActive = false;
   portalVisible = false;
   playerNearPortal = false;
   recoil = 0;
   flash = 0;
 
+  // recompensa por chegar no boss: munição e um pouco de vida
+  mags += 5;
+  ammo = maxAmmo;
+  player.hp = Math.min(player.maxHp, player.hp + 30);
+
+  level = LAST_LEVEL;
+  shells += 6;
   spawnBoss();
+  sfx('roar');
+  showBanner('FASE ' + LAST_LEVEL + ' — ' + LEVEL_NAMES[LAST_LEVEL]);
+}
+
+function showBanner(text){
+  bannerText = text;
+  bannerT = 200;
+}
+
+function nextNormalLevel(){
+  level++;
+  levelEnemies = 12 + (level - 1) * 5;
+  generateNormalMap();
+
+  spawnX = 2.5;
+  spawnY = 2.5;
+  player.x = spawnX;
+  player.y = spawnY;
+  player.angle = 0;
+
+  bloodSplats.length = 0;
+  projectiles.length = 0;
+  pickups.length = 0;
+  portalActive = false;
+  portalVisible = false;
+  playerNearPortal = false;
+
+  spawnEnemies();
+  enemyTotal = enemies.length;
+  enemyDead = 0;
+
+  // recompensa por avançar de fase
+  mags += 3;
+  ammo = maxAmmo;
+  shells += 4;
+  player.hp = Math.min(player.maxHp, player.hp + 20);
+
+  showBanner('FASE ' + level + ' — ' + LEVEL_NAMES[level]);
 }
 
 function usePortal(){
-  if (!gameRunning) return;
+  if (!gameRunning || paused) return;
   if (portalActive && playerNearPortal) {
     if (levelType === 'boss') goToWin();
-    else enterBossRoom();
+    else if (level >= LAST_LEVEL - 1) enterBossRoom();
+    else nextNormalLevel();
   }
 }
 
 // ===== RESET =====
 function resetGame(){
   levelType = 'normal';
+  level = 1;
+  levelEnemies = 12;
+  weapon = 'rifle';
+  shells = 12;
+  fireCd = 0;
+  mouseHeld = false;
+  paused = false;
+  showBanner('FASE 1 — ' + LEVEL_NAMES[1]);
   generateNormalMap();
 
   spawnX = 2.5;
@@ -335,6 +489,8 @@ function resetGame(){
   flash = 0;
   shootAnim = 0;
 
+  projectiles.length = 0;
+  pickups.length = 0;
   bloodSplats.length = 0;
 
   portalActive = false;
@@ -403,7 +559,7 @@ const MIN_SPAWN_DIST=3;
 function spawnEnemies(){
   enemies.length=0;
   let tries=0;
-  while(enemies.length<MAX_ENEMIES && tries<600){
+  while(enemies.length<levelEnemies && tries<900){
     tries++;
 
     let x=Math.random()*(mapSize-2)+1;
@@ -414,7 +570,8 @@ function spawnEnemies(){
     if(dist < MIN_SPAWN_DIST) continue;
     if(!canMove(x, y, 0.35)) continue;
 
-    const hp = Math.round(100 * diff.hp);
+    const brute = Math.random() < 0.2;   // 20% são brutamontes (o dobro de vida, maiores)
+    const hp = Math.round(100 * diff.hp * (brute ? 2 : 1));
 
     enemies.push({
       x,
@@ -433,8 +590,9 @@ function spawnEnemies(){
       alerted: false,
       currentSpeed: 0,
       boss: false,
-      scale: 1,
-      radius: 0.3
+      brute,
+      scale: brute ? 1.3 : 1,
+      radius: brute ? 0.4 : 0.3
     });
   }
 }
@@ -449,6 +607,12 @@ window.onkeydown = (e) => {
 
   if (k === "r") reload();
   if (k === "f") usePortal();
+  if (k === "1" && !isReloading) weapon = 'rifle';
+  if (k === "2" && !isReloading) weapon = 'shotgun';
+  if (k === "p") {
+    if (mouseLookEnabled) releasePointer();   // soltar o mouse pausa (ver pointerlockchange)
+    else paused = !paused;
+  }
 
   // evita as setas rolarem a página
   if (k.startsWith("arrow")) e.preventDefault();
@@ -469,6 +633,17 @@ function isPointerLocked(){
 function releasePointer(){
   if (document.pointerLockElement) document.exitPointerLock();
 }
+
+window.onmouseup = (e) => {
+  if (e.button === 0) mouseHeld = false;
+};
+
+// soltar o mouse (ESC ou P) pausa o jogo; clicar de novo continua
+document.addEventListener('pointerlockchange', () => {
+  if (!gameRunning || playerDead || !mouseLookEnabled) return;
+  paused = !isPointerLocked();
+  if (paused) mouseHeld = false;
+});
 
 window.onmousemove = (e) => {
   if (!gameRunning || playerDead) return;
@@ -500,7 +675,7 @@ window.onmousedown = (e) => {
     return;
   }
 
-  if (e.button === 0) shoot();
+  if (e.button === 0) { mouseHeld = true; shoot(); }
   if (e.button === 2) reload();
 };
 
@@ -529,9 +704,25 @@ function initGame(){
 
 // ===== ACTIONS =====
 function shoot(){
-  if (ammo <= 0 || isReloading || playerDead) return;
+  if (playerDead || isReloading || paused || fireCd > 0) return;
+
+  if (weapon === 'shotgun') {
+    if (shells <= 0) return;
+    shells--;
+    fireCd = 45;
+    sfx('boom');
+    recoil = 18;
+    flash = 7;
+    shootAnim = 10;
+    checkHitShotgun();
+    return;
+  }
+
+  if (ammo <= 0) return;
 
   ammo--;
+  fireCd = 9;
+  sfx('shoot');
   recoil = 10;
   flash = 5;
   shootAnim = 6;
@@ -543,6 +734,7 @@ function reload() {
   if (mags <= 0 || ammo === maxAmmo || isReloading || playerDead) return;
   isReloading = true;
   reloadAnim = 0;
+  sfx('reload');
 }
 
 // ===== HIT DETECTION =====
@@ -596,6 +788,8 @@ function checkHit(){
       closest.dead = true;
       closest.deathAnim = 30;
       enemyDead++;
+      sfx('kill');
+      dropLoot(closest);
     }
   }
 }
@@ -613,9 +807,274 @@ function spawnBlood(x, y, amount = 6){
   }
 }
 
+// ===== SONS (sintetizados, não precisa de arquivos) =====
+let audioCtx = null;
+const SFX = {  // [onda, freq inicial, freq final, duração, volume]
+  shoot:  ['sawtooth', 300, 60, 0.15, 0.25],
+  reload: ['square',   200, 400, 0.12, 0.12],
+  hurt:   ['square',   120, 50,  0.2,  0.3],
+  kill:   ['sawtooth', 200, 40,  0.3,  0.3],
+  pickup: ['sine',     500, 900, 0.15, 0.2],
+  spit:   ['sine',     700, 200, 0.2,  0.15],
+  roar:   ['sawtooth', 90,  40,  0.8,  0.4],
+  boom:   ['sawtooth', 160, 30,  0.35, 0.45],
+  type:   ['square',   900, 700, 0.03, 0.04]
+};
+function sfx(name){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const S = SFX[name];
+    const t = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = S[0];
+    o.frequency.setValueAtTime(S[1], t);
+    o.frequency.exponentialRampToValueAtTime(S[2], t + S[3]);
+    g.gain.setValueAtTime(S[4], t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + S[3]);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + S[3]);
+  } catch (err) {}
+}
+
+// ===== DANO NO PLAYER (usado por corpo a corpo e projéteis) =====
+function hurtPlayer(dmg){
+  if (playerDead) return;
+  player.hp = Math.max(0, player.hp - dmg);
+  damageFlash = 10;
+  sfx('hurt');
+  if (player.hp <= 0) {
+    playerDead = true;
+    deathCam = 0;
+    releasePointer();
+  }
+}
+
+// ===== PROJÉTEIS DOS INIMIGOS =====
+const shotImg = new Image();
+shotImg.src = 'tiro1.png';
+const projectiles = [];
+
+function fireProjectile(e){
+  const base = Math.atan2(player.y - e.y, player.x - e.x);
+  const offsets = e.boss ? [-0.2, 0, 0.2] : [0];   // boss atira 3 de uma vez
+  const dmg = Math.round((e.boss ? 2 : 1.2) * diff.dmg);
+  offsets.forEach(o => {
+    projectiles.push({
+      x: e.x, y: e.y,
+      dx: Math.cos(base + o) * 0.08,
+      dy: Math.sin(base + o) * 0.08,
+      life: 300, dmg
+    });
+  });
+  sfx('spit');
+}
+
+function updateProjectiles(){
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.x += p.dx; p.y += p.dy; p.life--;
+    if (p.life <= 0 || isWall(p.x, p.y)) { projectiles.splice(i, 1); continue; }
+    if (Math.hypot(p.x - player.x, p.y - player.y) < 0.4) {
+      hurtPlayer(p.dmg);
+      projectiles.splice(i, 1);
+    }
+  }
+}
+
+// ===== ITENS NO CHÃO =====
+const pickups = [];
+
+function dropLoot(e){
+  if (e.boss) return;
+  const r = Math.random();
+  if (r < 0.25) pickups.push({ x: e.x, y: e.y, type: 'hp' });
+  else if (r < 0.45) pickups.push({ x: e.x, y: e.y, type: 'ammo' });
+}
+
+function updatePickups(){
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i];
+    if (Math.hypot(p.x - player.x, p.y - player.y) < 0.6) {
+      if (p.type === 'hp') {
+        if (player.hp >= player.maxHp) continue;   // não gasta o kit se a vida está cheia
+        player.hp = Math.min(player.maxHp, player.hp + 25);
+      } else {
+        mags += 2;
+        shells += 3;
+      }
+      sfx('pickup');
+      pickups.splice(i, 1);
+    }
+  }
+}
+
+// converte posição do mundo em posição na tela (null se fora da visão / atrás de parede)
+function project(x, y){
+  const dx = x - player.x, dy = y - player.y;
+  const dist = Math.hypot(dx, dy);
+  let a = Math.atan2(dy, dx) - player.angle;
+  a = Math.atan2(Math.sin(a), Math.cos(a));
+  if (Math.abs(a) > FOV / 2) return null;
+  const sx = Math.floor((a + FOV / 2) / FOV * canvas.width);
+  const dw = wallDepthBuffer[sx];
+  if (dw && dw < dist - 0.3) return null;
+  return { sx, dist: Math.max(dist, 0.3) };
+}
+
+function drawProjectiles(){
+  projectiles.forEach(p => {
+    const s = project(p.x, p.y);
+    if (!s) return;
+    const size = canvas.height / s.dist * 0.35;
+    if (shotImg.complete && shotImg.naturalWidth > 0) {
+      ctx.drawImage(shotImg, s.sx - size / 2, canvas.height / 2 - size / 2, size, size);
+    } else {
+      ctx.fillStyle = '#77ff00';
+      ctx.beginPath();
+      ctx.arc(s.sx, canvas.height / 2, size / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+function drawPickups(){
+  pickups.forEach(p => {
+    const s = project(p.x, p.y);
+    if (!s) return;
+    const size = canvas.height / s.dist * 0.3;
+    const y = canvas.height / 2 + canvas.height / s.dist * 0.25;  // fica no chão
+    ctx.fillStyle = p.type === 'hp' ? '#cc0000' : '#cc8800';
+    ctx.fillRect(s.sx - size / 2, y - size / 2, size, size);
+    ctx.fillStyle = '#fff';
+    if (p.type === 'hp') {  // cruz
+      ctx.fillRect(s.sx - size * 0.1, y - size * 0.35, size * 0.2, size * 0.7);
+      ctx.fillRect(s.sx - size * 0.35, y - size * 0.1, size * 0.7, size * 0.2);
+    } else {                // pente de munição
+      ctx.fillRect(s.sx - size * 0.2, y - size * 0.3, size * 0.4, size * 0.6);
+    }
+  });
+}
+
+// ===== MINIMAPA =====
+function drawMinimap(){
+  const size = 130, cell = size / mapSize;
+  const ox = canvas.width - size - 20, oy = 18;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(ox - 2, oy - 2, size + 4, size + 4);
+
+  ctx.fillStyle = '#5b0000';
+  for (let y = 0; y < mapSize; y++)
+    for (let x = 0; x < mapSize; x++)
+      if (map[y][x] === 1) ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+
+  // só mostra inimigos que já te viram
+  ctx.fillStyle = '#ff3333';
+  enemies.forEach(e => {
+    if (!e.dead && e.alerted) ctx.fillRect(ox + e.x * cell - 2, oy + e.y * cell - 2, 4, 4);
+  });
+
+  if (portalActive) {
+    ctx.fillStyle = '#b030ff';
+    ctx.fillRect(ox + portalX * cell - 3, oy + portalY * cell - 3, 6, 6);
+  }
+
+  const px = ox + player.x * cell, py = oy + player.y * cell;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(px - 2, py - 2, 4, 4);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(px + Math.cos(player.angle) * 8, py + Math.sin(player.angle) * 8);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ff0000';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(ox - 2, oy - 2, size + 4, size + 4);
+}
+
+// ===== TEXTURA DA PAREDE (gerada no código, não precisa de arquivo) =====
+const wallTex = (function(){
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1a0400';
+  g.fillRect(0, 0, 64, 64);
+  for (let row = 0; row < 8; row++) {
+    const off = row % 2 ? 8 : 0;
+    for (let col = -1; col < 5; col++) {
+      const r = 80 + Math.random() * 50 | 0;
+      g.fillStyle = `rgb(${r},${14 + Math.random() * 12 | 0},${10 + Math.random() * 8 | 0})`;
+      g.fillRect(col * 16 + off + 1, row * 8 + 1, 14, 6);
+    }
+  }
+  for (let i = 0; i < 220; i++) {
+    g.fillStyle = `rgba(0,0,0,${Math.random() * 0.5})`;
+    g.fillRect(Math.random() * 64 | 0, Math.random() * 64 | 0, 1, 1);
+  }
+  g.fillStyle = 'rgba(255,90,0,0.6)';   // rachaduras de lava
+  for (let i = 0; i < 5; i++) g.fillRect(Math.random() * 60 | 0, Math.random() * 60 | 0, 1, 3 + Math.random() * 4 | 0);
+  return c;
+})();
+
+// ===== ESCOPETA =====
+// Se você colocar um arquivo shotgun.png na pasta, ele é usado; senão usa o gun.png colorido
+const shotgunImg = new Image();
+shotgunImg.src = 'shotgun.png';
+
+function damageEnemy(e, dmg){
+  e.hp -= dmg;
+  e.showHp = true;
+  e.aggressive = true;
+  e.alerted = true;
+  spawnBlood(e.x, e.y);
+  if (e.hp <= 0 && !e.dead) {
+    e.hp = 0;
+    e.dead = true;
+    e.deathAnim = 30;
+    enemyDead++;
+    sfx('kill');
+    dropLoot(e);
+  }
+}
+
+function checkHitShotgun(){
+  const fx = Math.cos(player.angle), fy = Math.sin(player.angle);
+  enemies.forEach(e => {
+    if (e.dead) return;
+    const dx = e.x - player.x, dy = e.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 9) return;
+    if (dx * fx + dy * fy <= 0) return;
+    const perp = Math.abs(dx * fy - dy * fx);
+    if (perp > (e.radius || 0.3) + dist * 0.12) return;   // cone que abre com a distância
+    if (castRay(Math.atan2(dy, dx), dist) < dist - 0.1) return;
+    damageEnemy(e, Math.max(15, Math.round(90 - dist * 11)));   // perto = muito dano
+  });
+}
+
+// ===== BANNER DE FASE =====
+function drawBanner(){
+  if (bannerT <= 0) return;
+  bannerT--;
+  const w = canvas.width, h = canvas.height;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, bannerT / 40);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 38px Arial';
+  ctx.fillStyle = '#000';
+  ctx.fillText(bannerText, w / 2 + 2, h * 0.3 + 2);
+  ctx.fillStyle = '#ff2a00';
+  ctx.fillText(bannerText, w / 2, h * 0.3);
+  ctx.restore();
+}
+
 // ===== RAYCAST =====
 // Lado da parede atingido no último raio: 0 = parede Leste/Oeste, 1 = parede Norte/Sul
 let rayHitSide = 0;
+let rayHitX = 0;   // posição (0 a 1) ao longo da parede onde o raio bateu
 
 // DDA: anda célula por célula (mais rápido e exato que andar de 0.05 em 0.05)
 function castRay(a, maxDist=MAX_DEPTH){
@@ -657,6 +1116,8 @@ function castRay(a, maxDist=MAX_DEPTH){
       map[mapY][mapX] === 1
     ) {
       rayHitSide = side;
+      let wx = side === 0 ? player.y + dist * rayDirY : player.x + dist * rayDirX;
+      rayHitX = wx - Math.floor(wx);
       return Math.min(dist, maxDist);
     }
   }
@@ -699,6 +1160,7 @@ function updatePhysics(){
   if (len > 0) {
     mx = mx / len * player.speed;
     my = my / len * player.speed;
+    bobT += 0.18;
   }
 
   const nx = player.x + mx;
@@ -731,22 +1193,22 @@ function updateEnemies(){
     // ===== ATAQUE AO PLAYER =====
     if (!playerDead && dist < ENEMY_MIN_DIST + 0.2) {
       if (damageCooldown <= 0) {
-        player.hp -= diff.dmg;
-        damageFlash = 10;
+        hurtPlayer(diff.dmg);
         damageCooldown = DAMAGE_INTERVAL;
-
-        if (player.hp <= 0) {
-          player.hp = 0;
-          playerDead = true;
-          deathCam = 0;
-          releasePointer();   // solta o mouse pra poder clicar em "VOLTAR AO MENU"
-        }
       }
     }
 
     // ===== VISÃO / AGRO =====
     if (dist < ENEMY_MAX_DIST && hasLineOfSight(e.x, e.y)) {
       e.alerted = true;
+    }
+
+    // ===== TIRO =====
+    if (e.shootCd === undefined) e.shootCd = 60 + Math.random() * 120;
+    e.shootCd--;
+    if (e.alerted && e.shootCd <= 0 && dist > ENEMY_MIN_DIST + 0.5 && dist < 10 && hasLineOfSight(e.x, e.y)) {
+      fireProjectile(e);
+      e.shootCd = e.boss ? 50 : 140 + Math.random() * 100;
     }
 
     // ===== DIREÇÃO =====
@@ -793,6 +1255,7 @@ function updateEnemies(){
 }
 
 function update(){
+  if (paused) return;
 
   // ===== CHECA SE TERMINOU =====
   if (!portalActive && enemyTotal > 0 && enemyDead >= enemyTotal) {
@@ -819,6 +1282,9 @@ function update(){
     updateInput();
     updatePhysics();
     updateEnemies();
+    updateProjectiles();
+    updatePickups();
+    if (mouseHeld && isPointerLocked()) shoot();
   }
 
   if (isReloading) {
@@ -842,6 +1308,7 @@ function update(){
   if (damageCooldown > 0) damageCooldown--;
   if (damageFlash > 0) damageFlash--;
   if (shootAnim > 0) shootAnim--;
+  if (fireCd > 0) fireCd--;
 
   // (removido: usePortal() duplicado aqui; o E já é tratado no keydown)
 }
@@ -930,6 +1397,7 @@ function drawEnemies(){
 
     ctx.save();
     ctx.globalAlpha = alpha;
+    if (e.brute) ctx.filter = 'hue-rotate(260deg) saturate(1.4)';   // brutamontes ficam azulados/roxos
     if (img.complete && img.naturalWidth > 0) {
       ctx.drawImage(
         img,
@@ -1001,6 +1469,15 @@ function drawHUD(){
   ctx.font = 'bold 16px Arial';
   ctx.fillText(`PENTES ${mags}`, ammoX + 150, hudY + 35);
 
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffaa00';
+  ctx.font = 'bold 14px Arial';
+  ctx.fillText(
+    weapon === 'shotgun' ? `ESCOPETA: ${shells} CARTUCHOS  ([1] rifle)` : `RIFLE  ([2] escopeta: ${shells})`,
+    w / 2, hudY + 35
+  );
+  ctx.textAlign = 'left';
+
   const cx=w/2, cy=h/2;
   ctx.strokeStyle='#ff0000';
   ctx.lineWidth = 1;
@@ -1028,7 +1505,7 @@ function drawHUD(){
 function drawEnemyCounter(){
   const w = canvas.width;
 
-  const boxW = 260;
+  const boxW = 360;
   const boxH = 50;
 
   const x = w/2 - boxW/2;
@@ -1046,7 +1523,7 @@ function drawEnemyCounter(){
   ctx.textAlign = 'center';
   // CORREÇÃO: "ENEMIGOS" -> "INIMIGOS"
   const label = levelType === 'boss' ? 'BOSS' : 'INIMIGOS';
-  ctx.fillText(`${label}: ${enemyDead} / ${enemyTotal}`, w/2, y + 32);
+  ctx.fillText(`FASE ${level}/${LAST_LEVEL} · ${label}: ${enemyDead} / ${enemyTotal}`, w/2, y + 32);
 }
 
 function draw(){
@@ -1075,6 +1552,7 @@ function draw(){
   ctx.fillRect(0, horizon, canvas.width, canvas.height);
 
   wallDepthBuffer.length = canvas.width;
+  ctx.imageSmoothingEnabled = false;   // visual pixelado estilo Doom
 
   // ===== PAREDES =====
   const FOG_DIST = 14; // a partir daqui a parede fica quase preta
@@ -1083,6 +1561,7 @@ function draw(){
     const a = player.angle - FOV/2 + (i / canvas.width) * FOV;
     const rawDist = castRay(a);
     const side = rayHitSide;
+    const hitX = rayHitX;
     const d = Math.max(rawDist * Math.cos(a - player.angle), 0.0001);
 
     wallDepthBuffer[i] = d;
@@ -1090,15 +1569,19 @@ function draw(){
     // sombreamento por distância (perto = claro, longe = escuro)
     const shade = clamp(1.1 - d / FOG_DIST, 0.12, 1);
 
-    // paredes Norte/Sul (side 1) mais escuras que Leste/Oeste (side 0)
-    const base = side === 1 ? 85 : 125;
-    const r = Math.floor(base * shade);
-    const g = Math.floor(base * 0.06 * shade);
-    const b = Math.floor(base * 0.05 * shade);
+    // coluna da textura (espelha em alguns lados pra não ficar invertida)
+    const dirX = Math.cos(a), dirY = Math.sin(a);
+    let texX = Math.floor(hitX * 64);
+    if ((side === 0 && dirX > 0) || (side === 1 && dirY < 0)) texX = 63 - texX;
+    texX = clamp(texX, 0, 63);
 
     const h = canvas.height / d;
-    ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(i, canvas.height/2 - h/2, 1, h);
+    const y0 = canvas.height / 2 - h / 2;
+    ctx.drawImage(wallTex, texX, 0, 1, 64, i, y0, 1, h);
+
+    // escurece pela distância; paredes Norte/Sul (side 1) ficam mais escuras
+    ctx.fillStyle = `rgba(0,0,0,${1 - shade * (side === 1 ? 0.65 : 1)})`;
+    ctx.fillRect(i, y0, 1, h);
   }
 
   // ===== TELA DE MORTE =====
@@ -1127,7 +1610,9 @@ function draw(){
   }
 
   drawBlood();
+  drawPickups();
   drawEnemies();
+  drawProjectiles();
   drawWeapon();
   drawPortalAndArrow();
 
@@ -1144,6 +1629,22 @@ function draw(){
 
   drawHUD();
   drawEnemyCounter();
+  drawMinimap();
+  drawBanner();
+
+  if (paused) {
+    const w = canvas.width, h = canvas.height;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ff0000';
+    ctx.font = 'bold 56px Arial';
+    ctx.fillText('PAUSADO', w / 2, h / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = '20px Arial';
+    ctx.fillText('clique para continuar', w / 2, h / 2 + 40);
+    ctx.textAlign = 'left';
+  }
 }
 
 function drawWeapon(){
@@ -1154,6 +1655,10 @@ function drawWeapon(){
 
   let gunX = w / 2 - 260;
   let gunY = h - 280;
+
+  // balanço ao andar
+  gunX += Math.cos(bobT * 0.5) * 10;
+  gunY += Math.abs(Math.sin(bobT * 0.5)) * 8;
 
   gunY += recoil * 2;
 
@@ -1167,7 +1672,19 @@ function drawWeapon(){
   }
   gunX += recoil * 0.5;
 
-  ctx.drawImage(gunImg, gunX, gunY, 520, 300);
+  if (weapon === 'shotgun') {
+    if (shotgunImg.complete && shotgunImg.naturalWidth > 0) {
+      ctx.drawImage(shotgunImg, gunX, gunY, 520, 300);
+    } else {
+      // sem shotgun.png: usa o gun.png maior e com cor diferente
+      ctx.save();
+      ctx.filter = 'sepia(1) saturate(2.5) brightness(0.9)';
+      ctx.drawImage(gunImg, gunX - 20, gunY - 10, 560, 330);
+      ctx.restore();
+    }
+  } else {
+    ctx.drawImage(gunImg, gunX, gunY, 520, 300);
+  }
 }
 
 function drawPortalAndArrow() {

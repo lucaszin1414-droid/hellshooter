@@ -1,3 +1,42 @@
+lucaszin1414-droid
+hellshooter
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Projects
+Wiki
+Security and quality
+Insights
+Settings
+Files
+Go to file
+t
+T
+boss1.png
+boss2.png
+boss3.png
+enemy1.png
+enemy2.png
+gun.png
+index.html
+tiro1.png
+hellshooter
+/index.html
+lucaszin1414-droid
+lucaszin1414-droid
+Update index.html
+6e19498
+ · 
+2 minutes ago
+hellshooter
+/index.html
+
+Code
+
+Blame
+2442 lines (2106 loc) · 76.3 KB
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
@@ -99,11 +138,86 @@ body.touch #cutSkip { display:block; position:absolute; top:14px; right:14px; pa
 #cutSkip{position:absolute;top:calc(9% + 12px);right:16px;padding:7px 14px;border:1px solid #a00;color:#e44;font-size:13px;cursor:pointer;display:block}
 @media (max-height:480px){.mbtn{padding:8px 18px;margin:4px 0}.mbtn small{display:none}.logo{font-size:clamp(36px,13vh,72px)}.tag{margin:8px 0 12px}}
 @media (prefers-reduced-motion:reduce){.logo,.mc{animation:none}}
+
+/* ===== TELAS E ELEMENTOS DE INTERFACE ===== */
+#bgFx{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#menu,#difficulty,#options,#loading,#win,#gameScreen{box-sizing:border-box}
+#menu{z-index:1}
+#difficulty,#options,#loading,#win{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 70% 45%,rgba(70,0,0,.35),rgba(0,0,0,.94));}
+#difficulty.hidden,#options.hidden,#loading.hidden,#win.hidden{display:none}
+.screenPanel{width:min(620px,88vw);max-height:88vh;overflow:auto;padding:28px;background:rgba(8,0,0,.88);border:1px solid #650900;box-shadow:0 0 35px #300}
+.screenPanel h1{margin:0 0 22px;color:#f22;font:900 clamp(34px,7vw,58px) Impact,Arial,sans-serif;text-shadow:0 0 14px #800}
+.screenPanel .mbtn{width:100%;box-sizing:border-box}
+#options .opt{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;color:#eee}
+#options .opt input[type=range]{flex:1;min-width:130px;accent-color:#e22}
+#options .opt input[type=checkbox]{accent-color:#e22;width:20px;height:20px}
+#loading{flex-direction:column;gap:14px;color:#f55;font-weight:bold;letter-spacing:.2em}
+#loadingBar{position:relative;left:auto;bottom:auto;width:min(420px,75vw);height:8px;border:1px solid #800}
+#loadingProgress{height:100%;width:0;background:#f22;transition:width .12s}
+#winStats{color:#ffb52e;font:bold 22px/1.8 Arial;text-align:center;margin:18px 0}
+#cutscene{position:fixed;inset:0;z-index:20}
+#rotateMsg{display:none}
+@media(max-width:600px){.mc{left:7%;width:86%}.screenPanel{padding:20px}.screenPanel .mbtn{font-size:16px}}
 </style>
 </head>
 <body>
 
+<canvas id="bgFx"></canvas>
 <div id="menu">
+  <div class="mc">
+    <div class="logo">HELL<span>SHOOTER</span></div>
+    <div class="tag">A colônia caiu. O inferno abriu as portas.</div>
+    <button class="mbtn" onclick="openDifficulty()">INICIAR JOGO<small>Entre nas câmaras de Hellgate</small></button>
+    <button class="mbtn" onclick="openOptions()">CONFIGURAÇÕES<small>Áudio e sensibilidade</small></button>
+    <div class="rec" id="recLine"></div>
+  </div>
+</div>
+
+<div id="difficulty" class="hidden">
+  <div class="screenPanel">
+    <h1>DIFICULDADE</h1>
+    <button class="mbtn" onclick="startGame('facil')">FÁCIL<small>Mais resistência e inimigos mais lentos</small></button>
+    <button class="mbtn" onclick="startGame('normal')">NORMAL<small>Experiência equilibrada</small></button>
+    <button class="mbtn" onclick="startGame('dificil')">DIFÍCIL<small>Inimigos mais fortes e agressivos</small></button>
+    <button class="mbtn back" onclick="backToMenu()">VOLTAR</button>
+  </div>
+</div>
+
+<div id="options" class="hidden">
+  <div class="screenPanel">
+    <h1>CONFIGURAÇÕES</h1>
+    <div class="opt"><label for="optSfx">Efeitos sonoros</label><input id="optSfx" type="range" min="0" max="100" value="70" oninput="setOpt('sfx',this.value/100)"></div>
+    <div class="opt"><label for="optMusic">Música</label><input id="optMusic" type="range" min="0" max="100" value="40" oninput="setOpt('music',this.value/100)"></div>
+    <div class="opt"><label for="optSens">Sensibilidade do mouse</label><input id="optSens" type="range" min="5" max="80" value="25" oninput="setOpt('sens',this.value/10000)"></div>
+    <div class="opt"><label for="optMouse">Capturar mouse automaticamente</label><input id="optMouse" type="checkbox" checked onchange="setOpt('mouse',this.checked)"></div>
+    <button class="mbtn back" onclick="closeOptions()">VOLTAR</button>
+  </div>
+</div>
+
+<div id="loading" class="hidden">
+  <div class="stitle">PREPARANDO HELLGATE</div>
+  <div id="loadingBar"><div id="loadingProgress"></div></div>
+  <div id="loadingText">CARREGANDO...</div>
+</div>
+
+<div id="win" class="hidden">
+  <div class="screenPanel" style="text-align:center">
+    <h1>HELLGATE SOBREVIVEU</h1>
+    <div id="winStats"></div>
+    <button class="mbtn" onclick="goToMenu()">VOLTAR AO MENU</button>
+    <button class="mbtn" onclick="openDifficulty()">JOGAR NOVAMENTE</button>
+  </div>
+</div>
+
+<div id="cutscene" class="hidden">
+  <canvas id="cutCanvas"></canvas>
+  <div class="cbar t"></div><div class="cbar b"></div><div class="cshade"></div>
+  <div id="cutText"></div>
+  <div id="cutHint">CLIQUE OU PRESSIONE ESPAÇO PARA CONTINUAR</div>
+  <button id="cutSkip" onclick="event.stopPropagation();endCutscene()">PULAR</button>
+</div>
+<div id="rotateMsg">GIRE O CELULAR PARA JOGAR NA HORIZONTAL</div>
+
 <div id="gameScreen" class="hidden">
   <div id="controls">
     W/S: mover<br>
@@ -463,10 +577,11 @@ function stopMusic(){
 }
 
 // ===== MENU FLOW =====
-function openDifficulty(){ menu.classList.add('hidden'); difficulty.classList.remove('hidden'); }
+function openDifficulty(){ document.getElementById('win').classList.add('hidden'); menu.classList.add('hidden'); difficulty.classList.remove('hidden'); }
 function backToMenu(){ difficulty.classList.add('hidden'); menu.classList.remove('hidden'); }
 
 function startGame(level){
+  document.getElementById('win').classList.add('hidden');
   diff = DIFFICULTIES[level] || DIFFICULTIES.normal;
 
   difficulty.classList.add('hidden');
@@ -496,6 +611,8 @@ function goToMenu(){
   menu.classList.remove('hidden');
   difficulty.classList.add('hidden');
   loading.classList.add('hidden');
+  document.getElementById('win').classList.add('hidden');
+  document.getElementById('options').classList.add('hidden');
 }
 
 function goToWin(){
